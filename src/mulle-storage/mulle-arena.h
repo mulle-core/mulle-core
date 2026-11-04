@@ -64,6 +64,7 @@
 struct mulle_arena
 {
    MULLE_ALLOCATOR_BASE;
+   struct mulle_allocator       *_allocator;   // backs page allocation (never NULL)
    struct mulle__pointerarray   _pages;
    char                         *_current;
    char                         *_sentinel;
@@ -105,7 +106,7 @@ static inline void *
    struct mulle_allocator *a;
 
    actual_size = arena->_page_size;
-   a           = &mulle_allocator_default;
+   a           = arena->_allocator;
 
    // if we have pre-existing pages from a previous cycle (kept on reset),
    // advance into the next one instead of allocating
@@ -149,13 +150,10 @@ static inline void *
          newcap *= 2;
       grown = _mulle_allocator_realloc( a, arena->_used,
                                         newcap * sizeof( size_t));
-      if( grown)
-      {
-         memset( &grown[ arena->_used_cap], 0,
-                 (newcap - arena->_used_cap) * sizeof( size_t));
-         arena->_used     = grown;
-         arena->_used_cap = newcap;
-      }
+      memset( &grown[ arena->_used_cap], 0,
+              (newcap - arena->_used_cap) * sizeof( size_t));
+      arena->_used     = grown;
+      arena->_used_cap = newcap;
    }
 
    arena->_current  = page;
@@ -171,8 +169,11 @@ static inline void *
  * @param page_size  Size of each allocation page. A larger value means fewer
  *                   system allocations but higher memory overhead.  Pass 0
  *                   for a sensible default (4096).
- * @param allocator  Unused, present for API consistency. The arena uses the
- *                   default allocator internally for page management.
+ * @param allocator  Backing allocator for pages and bookkeeping. NULL selects
+ *                   the default allocator. Its `fail` handler (or
+ *                   `mulle_allocation_fail` if it has none) is used to abort
+ *                   on allocation failure; the arena never returns NULL from
+ *                   an allocation.
  */
 MULLE_C_NONNULL_FIRST
 static inline void
@@ -180,22 +181,26 @@ static inline void
                       size_t page_size,
                       struct mulle_allocator *allocator)
 {
-   MULLE_C_UNUSED( allocator);
-
    if( ! page_size)
       page_size = 4096;
+   if( ! allocator)
+      allocator = &mulle_allocator_default;
 
    memset( arena, 0, sizeof( *arena));
 
    arena->calloc       = _mulle_arena_calloc_v;
    arena->reallocarray = _mulle_arena_reallocarray_v;
    arena->free         = _mulle_arena_free_v;
-   arena->fail         = mulle_allocation_fail;
+   /* A failed backing allocation is routed through this vector, which must
+    * not return. Inherit the backing allocator's handler when it has one. */
+   arena->fail         = allocator->fail ? allocator->fail
+                                         : mulle_allocation_fail;
    arena->abafree      = NULL;
    arena->aba          = NULL;
 
+   arena->_allocator = allocator;
    arena->_page_size = page_size;
-   _mulle__pointerarray_init( &arena->_pages, 8, &mulle_allocator_default);
+   _mulle__pointerarray_init( &arena->_pages, 8, allocator);
 }
 
 
@@ -213,11 +218,11 @@ static inline void
 
    n = _mulle__pointerarray_get_count( &arena->_pages);
    for( i = 0; i < n; i++)
-      _mulle_allocator_free( &mulle_allocator_default,
+      _mulle_allocator_free( arena->_allocator,
                              _mulle__pointerarray_get( &arena->_pages, i));
-   _mulle__pointerarray_done( &arena->_pages, &mulle_allocator_default);
+   _mulle__pointerarray_done( &arena->_pages, arena->_allocator);
    if( arena->_used)
-      _mulle_allocator_free( &mulle_allocator_default, arena->_used);
+      _mulle_allocator_free( arena->_allocator, arena->_used);
    arena->_used     = NULL;
    arena->_used_cap = 0;
 }
@@ -247,7 +252,7 @@ static inline void
 
    // free pages beyond keep_count
    for( i = keep_count; i < n; i++)
-      _mulle_allocator_free( &mulle_allocator_default,
+      _mulle_allocator_free( arena->_allocator,
                              _mulle__pointerarray_get( &arena->_pages, i));
 
    // rebuild the pages array with just the kept pages
@@ -256,7 +261,7 @@ static inline void
 
       old_pages = arena->_pages;
       _mulle__pointerarray_init( &arena->_pages, keep_count ? keep_count : 1,
-                                 &mulle_allocator_default);
+                                 arena->_allocator);
       for( i = 0; i < keep_count; i++)
       {
          page = _mulle__pointerarray_get( &old_pages, i);
@@ -272,9 +277,9 @@ static inline void
 #else
             memset( page, 0, arena->_page_size);
 #endif
-         _mulle__pointerarray_add( &arena->_pages, page, &mulle_allocator_default);
+         _mulle__pointerarray_add( &arena->_pages, page, arena->_allocator);
       }
-      _mulle__pointerarray_done( &old_pages, &mulle_allocator_default);
+      _mulle__pointerarray_done( &old_pages, arena->_allocator);
    }
 
    if( keep_count)
