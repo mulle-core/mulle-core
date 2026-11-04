@@ -112,6 +112,9 @@ static inline void *
    {
       arena->_page_index++;
       page             = _mulle__pointerarray_get( &arena->_pages, arena->_page_index);
+      /* reclaimed page may hold poison/stale data; hand it out zeroed so that
+       * _mulle_arena_calloc (== alloc) keeps its zeroed-memory guarantee */
+      memset( page, 0, arena->_page_size);
       arena->_current  = page;
       arena->_sentinel = page + actual_size;
       return( page);
@@ -223,10 +226,17 @@ static inline void
       for( i = 0; i < keep_count; i++)
       {
          page = _mulle__pointerarray_get( &old_pages, i);
+         /* Page 0 is handed out immediately as _current and must be zeroed.
+          * The remaining kept pages are poisoned now (to catch stale use) and
+          * zeroed again when reclaimed in _mulle_arena_new_page, so that
+          * _mulle_arena_calloc (== alloc) keeps its zeroed-memory guarantee. */
+         if( i == 0)
+            memset( page, 0, arena->_page_size);
+         else
 #if DEBUG
-         mulle_memset_uint32( page, 0xDEADDEAD, arena->_page_size);
+            mulle_memset_uint32( page, 0xDEADDEAD, arena->_page_size);
 #else
-         memset( page, 0, arena->_page_size);
+            memset( page, 0, arena->_page_size);
 #endif
          _mulle__pointerarray_add( &arena->_pages, page, &mulle_allocator_default);
       }
@@ -324,6 +334,12 @@ static inline void *
 /**
  * Allocate zero-initialized memory from the arena.
  *
+ * The arena guarantees that all handed out memory is zeroed already: fresh
+ * pages come from `calloc`, and pages reclaimed by `_mulle_arena_reset*` are
+ * zeroed there (as late as possible, once per page rather than per
+ * allocation). So this is identical to `_mulle_arena_alloc` and needs no
+ * memset of its own.
+ *
  * @param arena      The arena allocator.
  * @param size       Number of bytes to allocate.
  * @param alignment  Required alignment (must be a power of 2, minimum 1).
@@ -335,11 +351,7 @@ static inline void *
                         size_t size,
                         unsigned int alignment)
 {
-   void   *p;
-
-   p = _mulle_arena_alloc( arena, size, alignment);
-   memset( p, 0, size);
-   return( p);
+   return( _mulle_arena_alloc( arena, size, alignment));
 }
 
 
@@ -373,6 +385,10 @@ static inline void *
       end = arena->_last + new_size;
       if( end <= arena->_sentinel)
       {
+         /* zero the newly exposed tail so a later alloc that reuses it still
+          * sees zeroed memory; preserve the caller's existing old_size bytes */
+         if( new_size > old_size)
+            memset( (char *) block + old_size, 0, new_size - old_size);
          arena->_current = end;
          return( block);
       }
@@ -579,8 +595,8 @@ static inline void *
       _mulle_allocator_abort( allocator, NULL, 0);
 
    total = mulle_allocator_size_multiply( allocator, n, size);
+   // _mulle_arena_alloc* returns zeroed memory (see _mulle_arena_calloc)
    p     = _mulle_arena_alloc_with_size_header( arena, total);
-   memset( p, 0, total);
    return( p);
 }
 
@@ -598,10 +614,14 @@ static inline void
 
    if( raw == arena->_last)
    {
-#if DEBUG
-      mulle_memset_uint32( raw, 0xDEADDEAD,
-                           (size_t) (arena->_current - raw));
-#endif
+      size_t   size;
+
+      /* Zero the whole freed block (through its trailing bytes, not just up to
+       * _current, which trails the end by the next-header reserve), so a later
+       * alloc that reuses it sees zeroed memory. The vtable allocation layout
+       * stores the size at block[-1]. */
+      size = ((size_t *) block)[ -1];
+      memset( raw, 0, (size_t) ((char *) block + size - raw));
       arena->_current = raw;
       arena->_last    = NULL;
    }
