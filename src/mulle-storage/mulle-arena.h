@@ -70,6 +70,8 @@ struct mulle_arena
    char                         *_last;       // start of last allocation (for reallocarray)
    size_t                       _page_size;
    size_t                       _page_index;  // index of current page in _pages
+   size_t                       *_used;       // per-page high-water bytes
+   size_t                       _used_cap;
 };
 
 
@@ -110,11 +112,19 @@ static inline void *
    n = _mulle__pointerarray_get_count( &arena->_pages);
    if( min_size <= actual_size && arena->_page_index + 1 < n)
    {
+      size_t   used;
+
       arena->_page_index++;
-      page             = _mulle__pointerarray_get( &arena->_pages, arena->_page_index);
-      /* reclaimed page may hold poison/stale data; hand it out zeroed so that
-       * _mulle_arena_calloc (== alloc) keeps its zeroed-memory guarantee */
-      memset( page, 0, arena->_page_size);
+      page = _mulle__pointerarray_get( &arena->_pages, arena->_page_index);
+      /* reclaimed page may hold poison/stale data; clear only the portion
+       * that was actually used so that _mulle_arena_calloc (== alloc) keeps
+       * its zeroed-memory guarantee without touching the whole page */
+      used = (arena->_page_index < arena->_used_cap) ? arena->_used[ arena->_page_index] : 0;
+      if( used)
+      {
+         memset( page, 0, used);
+         arena->_used[ arena->_page_index] = 0;
+      }
       arena->_current  = page;
       arena->_sentinel = page + actual_size;
       return( page);
@@ -127,6 +137,26 @@ static inline void *
    page = _mulle_allocator_calloc( a, 1, actual_size);
    _mulle__pointerarray_add( &arena->_pages, page, a);
    arena->_page_index = _mulle__pointerarray_get_count( &arena->_pages) - 1;
+
+   /* make room for a per-page high-water entry */
+   if( arena->_page_index >= arena->_used_cap)
+   {
+      size_t   newcap;
+      size_t   *grown;
+
+      newcap = arena->_used_cap ? arena->_used_cap * 2 : 8;
+      while( newcap <= arena->_page_index)
+         newcap *= 2;
+      grown = _mulle_allocator_realloc( a, arena->_used,
+                                        newcap * sizeof( size_t));
+      if( grown)
+      {
+         memset( &grown[ arena->_used_cap], 0,
+                 (newcap - arena->_used_cap) * sizeof( size_t));
+         arena->_used     = grown;
+         arena->_used_cap = newcap;
+      }
+   }
 
    arena->_current  = page;
    arena->_sentinel = page + actual_size;
@@ -186,6 +216,10 @@ static inline void
       _mulle_allocator_free( &mulle_allocator_default,
                              _mulle__pointerarray_get( &arena->_pages, i));
    _mulle__pointerarray_done( &arena->_pages, &mulle_allocator_default);
+   if( arena->_used)
+      _mulle_allocator_free( &mulle_allocator_default, arena->_used);
+   arena->_used     = NULL;
+   arena->_used_cap = 0;
 }
 
 
@@ -256,6 +290,8 @@ static inline void
    }
    arena->_last       = NULL;
    arena->_page_index = 0;
+   if( arena->_used)
+      memset( arena->_used, 0, arena->_used_cap * sizeof( size_t));
 }
 
 
@@ -296,6 +332,50 @@ static inline void
 
 
 /**
+ * Rewind the arena to the beginning, keeping all pages for reuse.
+ *
+ * Unlike `_mulle_arena_reset`, no page is returned to the system. The first
+ * page is zeroed immediately; subsequent pages are zeroed lazily when they
+ * are reclaimed via `_mulle_arena_new_page`. This makes it cheap to reclaim
+ * a transient working set repeatedly without repeated page allocation.
+ *
+ * @param arena  The arena to rewind.
+ */
+MULLE_C_NONNULL_FIRST
+static inline void
+   _mulle_arena_rewind( struct mulle_arena *arena)
+{
+   size_t   n;
+   char     *page;
+
+   n = _mulle__pointerarray_get_count( &arena->_pages);
+   if( ! n)
+   {
+      arena->_current  = NULL;
+      arena->_sentinel = NULL;
+      arena->_last     = NULL;
+      arena->_page_index = 0;
+      return;
+   }
+
+   page = _mulle__pointerarray_get( &arena->_pages, 0);
+   /* Clear only the bytes dirtied since the last clearing, then forget them so
+    * the next cycle records fresh usage. Bytes beyond the dirtied prefix were
+    * never written since they were last zeroed and are still clean. */
+   if( arena->_used_cap && arena->_used[ 0])
+   {
+      memset( page, 0, arena->_used[ 0]);
+      arena->_used[ 0] = 0;
+   }
+
+   arena->_current    = page;
+   arena->_sentinel   = page + arena->_page_size;
+   arena->_last       = NULL;
+   arena->_page_index = 0;
+}
+
+
+/**
  * Allocate memory from the arena with the given size and alignment.
  *
  * @param arena      The arena allocator.
@@ -327,6 +407,15 @@ static inline void *
 
    arena->_current = end;
    arena->_last    = aligned;
+   {
+      size_t   used;
+      size_t   idx;
+
+      idx  = arena->_page_index;
+      used = (size_t) (end - (char *) _mulle__pointerarray_get( &arena->_pages, idx));
+      if( idx < arena->_used_cap && used > arena->_used[ idx])
+         arena->_used[ idx] = used;
+   }
    return( aligned);
 }
 
