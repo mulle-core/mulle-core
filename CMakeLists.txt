@@ -125,6 +125,39 @@ endif()
 
 include( Library)
 
+#
+# Hand the dlfcn-win32 include directory to the library target as a usage
+# requirement, so it travels with the dependency.
+#
+# mulle-dlfcn.h does `#include <dlfcn.h>` when _WIN32 is set. The directory
+# only became reachable through the include_directories() in
+# cmake/Headers.cmake, which is scoped to this directory. Targets in sibling
+# directories - mulle-core-all-load compiles its own copies of
+# mulle-stacktrace, mulle-atexit and friends - link mulle-core but could not
+# see it, and failed with "'dlfcn.h' file not found".
+#
+# Doing it here rather than in each consumer's CMakeLists.txt means a
+# consumer needs no workaround of its own.
+#
+# BUILD_INTERFACE only: the install() above puts dlfcn.h into include/ beside
+# the other public headers, and a plain absolute path in
+# INTERFACE_INCLUDE_DIRECTORIES would be rejected by install(EXPORT).
+#
+if( WIN32 AND DLFCN_WIN32_INCLUDE_DIR)
+   if( TARGET "${LIBRARY_COMPILE_TARGET}")
+      target_include_directories( "${LIBRARY_COMPILE_TARGET}" SYSTEM PRIVATE
+         "${DLFCN_WIN32_INCLUDE_DIR}")
+   endif()
+   if( TARGET "${LIBRARY_STAGE2_TARGET}")
+      target_include_directories( "${LIBRARY_STAGE2_TARGET}" SYSTEM PRIVATE
+         "${DLFCN_WIN32_INCLUDE_DIR}")
+   endif()
+   if( TARGET "${LIBRARY_LINK_TARGET}")
+      target_include_directories( "${LIBRARY_LINK_TARGET}" SYSTEM INTERFACE
+         "$<BUILD_INTERFACE:${DLFCN_WIN32_INCLUDE_DIR}>")
+   endif()
+endif()
+
 # because clib flattens the headers, put we need "private" in the local
 # build, we gotta reorganize
 if( MINTOMIC_PRIVATE_HEADERS_COPIES)

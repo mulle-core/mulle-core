@@ -122,12 +122,29 @@ endif()
 #
 # add dlfcn-win32, if needed
 #
+# dlfcn-win32 supplies the dlfcn.h that mulle-dlfcn.h includes on _WIN32.
+#
+# A directory scoped include is not enough here. mulle-core is usually
+# consumed via add_subdirectory, and sibling directories (mulle-core-all-load
+# compiles its own copies of mulle-stacktrace, mulle-atexit and so on) link
+# mulle-core and compile against its headers. include_directories() only
+# reaches this directory and the ones below it, so those siblings used to
+# stop with "'dlfcn.h' file not found".
+#
+# Hence two parts, split over two files: this one only records the directory,
+# CMakeLists.txt attaches it to the library target once Library.cmake has
+# created it. This file is read too early to do that itself.
+#
 if( WIN32)
    set( DLFCN_WIN32_PUBLIC_HEADERS
       dlfcn-win32/dlfcn.h
    )
 
+   # for the files compiled in this directory
    include_directories(
       AFTER SYSTEM "${CMAKE_CURRENT_SOURCE_DIR}/dlfcn-win32"
    )
+
+   # for the rest of the build, applied to the target in CMakeLists.txt
+   set( DLFCN_WIN32_INCLUDE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/dlfcn-win32")
 endif()
