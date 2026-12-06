@@ -182,12 +182,36 @@
          user="mulle-c";
       },
       {
+         description="⚡ Thread-safe bump allocator with atomic fast path";
+         domain="clib";
+         name="src/mulle-slab";
+         repo="mulle-slab@*";
+         url="https://github.com/mulle-concurrent/mulle-slab@*";
+         user="mulle-concurrent";
+      },
+      {
          description="🐌 Creates URL slugs";
          domain="clib";
          name="src/mulle-slug";
          repo="mulle-slug@*";
          url="https://github.com/mulle-c/mulle-slug@*";
          user="mulle-c";
+      },
+      {
+         description="🧦 TCP that reads the same on both sides of the fence";
+         domain="clib";
+         name="src/mulle-socket";
+         repo="mulle-socket@*";
+         url="https://github.com/mulle-core/mulle-socket@*";
+         user="mulle-core";
+      },
+      {
+         description="🛸 Run a program, talk to it, outlive it if need be";
+         domain="clib";
+         name="src/mulle-spawn";
+         repo="mulle-spawn@*";
+         url="https://github.com/mulle-core/mulle-spawn@*";
+         user="mulle-core";
       },
       {
          description="🔢 An extensible sprintf function supporting stdarg and mulle-vararg";
@@ -198,12 +222,12 @@
          user="mulle-core";
       },
       {
-         description="🛅 Memory management for tree nodes";
+         description="🔢 An extensible sprintf function supporting stdarg and mulle-vararg";
          domain="clib";
          name="src/mulle-storage";
-         repo="mulle-storage@*";
-         url="https://github.com/mulle-c/mulle-storage@*";
-         user="mulle-c";
+         repo="mulle-sprintf@*";
+         url="https://github.com/mulle-core/mulle-sprintf@*";
+         user="mulle-core";
       },
       {
          description="🔠 Cross-platform thread/mutex/tss/atomic operations in C";
@@ -252,22 +276,6 @@
          repo="mulle-vararg@*";
          url="https://github.com/mulle-c/mulle-vararg@*";
          user="mulle-c";
-      },
-      {
-         description="🛸 Run a program, keep its output, outlive it if need be";
-         domain="clib";
-         name="src/mulle-spawn";
-         repo="mulle-spawn@*";
-         url="https://github.com/mulle-core/mulle-spawn@*";
-         user="mulle-core";
-      },
-      {
-         description="🧦 TCP that reads the same on both sides of the fence";
-         domain="clib";
-         name="src/mulle-socket";
-         repo="mulle-socket@*";
-         url="https://github.com/mulle-core/mulle-socket@*";
-         user="mulle-core";
       }
    );
 }

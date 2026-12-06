@@ -22,6 +22,16 @@
  *      -L<build>/mulle-core -lmulle-core
  *   ./spawn > spawn.stdout
  */
+#ifndef _WIN32
+/*
+ * posix_openpt, grantpt, unlockpt and ptsname are XSI (and, on glibc, also
+ * behind _DEFAULT_SOURCE); without one of these asked for, glibc declares none
+ * of them and the pty case does not compile.
+ */
+# define _XOPEN_SOURCE   600
+# define _DEFAULT_SOURCE 1
+#endif
+
 #include <mulle-spawn/mulle-spawn.h>
 #include <mulle-fprintf/mulle-fprintf.h>
 
@@ -119,9 +129,60 @@ static void   check( const char *what, int ok)
 
 static void   show( const char *label, struct mulle_spawn_result *r)
 {
-   mulle_printf( "     %s: status=%d exit=%d signal=%d length=%zu output=<%s>\n",
-                 label, r->status, r->exit_code, r->signal_number, r->length,
-                 r->output ? r->output : "");
+   mulle_printf( "     %s: status=%d exit=%d signal=%d\n",
+                 label, r->status, r->exit_code, r->signal_number);
+}
+
+
+/*
+ * The shape every former `mulle_spawn_run` caller has to take now: open the
+ * child with a stdout pipe, read what it prints ourselves (that is the caller's
+ * job, not the library's), and wait for its fate under the deadline.
+ *
+ * The child's stdout is read to EOF into `out` (at most `outcap - 1` bytes,
+ * NUL terminated). Reading first and waiting second is what keeps a chatty child
+ * from blocking on a full pipe; `wait` then enforces the deadline. Returns what
+ * `mulle_spawn_wait` returns (1 ended, 0 still running, -1 error), and fills `*r`
+ * with the fate. `out` may be NULL if the bytes do not matter.
+ */
+static int   capture_run( char * const *argv,
+                          double timeout,
+                          char *out,
+                          size_t outcap,
+                          struct mulle_spawn_result *r)
+{
+   struct mulle_spawn_handle   h;
+   size_t                      got;
+   int                         n;
+   int                         rval;
+
+   if( out && outcap)
+      out[ 0] = 0;
+
+   rval = mulle_spawn_open( &h, argv, MULLE_SPAWN_INHERIT, MULLE_SPAWN_PIPE,
+                            MULLE_SPAWN_INHERIT);
+   if( rval == -1)
+   {
+      mulle_spawn_result_init( r);
+      r->status = mulle_spawn_failed;
+      return( -1);
+   }
+
+   got = 0;
+   while( out && got + 1 < outcap)
+   {
+      n = (int) smoke_read( h.out, &out[ got], outcap - 1 - got);
+      if( n <= 0)
+         break;
+      got += (size_t) n;
+   }
+   if( out && outcap)
+      out[ got] = 0;
+
+   smoke_close( h.out);
+   h.out = -1;
+
+   return( mulle_spawn_wait( &h, timeout, r));
 }
 
 
@@ -309,11 +370,11 @@ static int   child_main( int argc, char **argv)
 #ifdef _WIN32
    /*
     * A CRT writes \r\n for every \n in a text mode stream, and that translation
-    * happens inside the child -- mulle-spawn cannot reach it, which is why
-    * mulle_spawn_run undoes the doubling for what it captures. A child that
-    * speaks a protocol over a pipe has to say so itself, and it has to be the
-    * child: without these three lines the same child reads differently here
-    * than it does on POSIX.
+    * happens inside the child -- mulle-spawn does not touch the bytes it hands
+    * you. The test reads the raw pipe and compares against "hello\n", so the
+    * child has to turn off the translation itself, and it has to be the child:
+    * without these three lines the same child reads differently here than it
+    * does on POSIX.
     */
    (void) _setmode( _fileno( stdin), _O_BINARY);
    (void) _setmode( _fileno( stdout), _O_BINARY);
@@ -379,6 +440,36 @@ static int   child_main( int argc, char **argv)
       return( 0);
    }
 
+   /*
+    * Says what its terminal arrangements are, so that a parent can tell a
+    * plain child from one that was made a session leader on a controlling
+    * terminal. Three facts, each on its own line:
+    *
+    *   session=yes|no    is this process the leader of its own session
+    *   ctty=yes|no       can /dev/tty be opened (a controlling terminal exists)
+    *   stdin=tty|notty   is stdin still the terminal it was handed
+    *
+    * Nothing is guessed: `getsid( 0) == getpid()` is the kernel's answer to
+    * "did setsid succeed", and opening /dev/tty is the kernel's answer to
+    * "is that terminal the controlling one". POSIX only; the mode is not
+    * compiled on Windows, where there is no controlling terminal to ask about.
+    */
+#ifndef _WIN32
+   if( ! strcmp( argv[ 1], "--session"))
+   {
+      int   tty;
+
+      mulle_printf( "session=%s\n", getsid( 0) == getpid() ? "yes" : "no");
+      mulle_printf( "stdin=%s\n", isatty( STDIN_FILENO) ? "tty" : "notty");
+
+      tty = open( "/dev/tty", O_RDWR);
+      mulle_printf( "ctty=%s\n", tty >= 0 ? "yes" : "no");
+      if( tty >= 0)
+         close( tty);
+      return( 0);
+   }
+#endif
+
    if( argc >= 3 && ! strcmp( argv[ 1], "--stall"))
    {
       mulle_printf( "out\n");
@@ -439,6 +530,7 @@ static int   child_main( int argc, char **argv)
 static void   test_echo( void)
 {
    struct mulle_spawn_result   r;
+   char                        out[ 64];
    char                        *argv[ 4];
    int                         rval;
 
@@ -447,24 +539,25 @@ static void   test_echo( void)
    argv[ 2] = "hello";
    argv[ 3] = NULL;
 
-   mulle_spawn_result_init( &r, NULL);
-   rval = mulle_spawn_run( argv, 5.0, &r);
+   rval = capture_run( argv, 5.0, out, sizeof( out), &r);
 
-   check( "echo: run returns 0", rval == 0);
+   check( "echo: wait returns 1", rval == 1);
    check( "echo: exited", r.status == mulle_spawn_exited);
    check( "echo: exit code 0", r.exit_code == 0);
-   check( "echo: captured stdout", r.output && ! strcmp( r.output, "hello\n"));
+   check( "echo: captured stdout", ! strcmp( out, "hello\n"));
    show( "echo", &r);
-   mulle_spawn_result_done( &r);
 }
 
 
 static void   test_timeout( void)
 {
+   struct mulle_spawn_handle   h;
    struct mulle_spawn_result   r;
+   char                        buffer[ 64];
    char                        *argv[ 4];
    double                      elapsed;
    double                      start;
+   int                         n;
    int                         rval;
 
    argv[ 0] = self_path;
@@ -472,19 +565,47 @@ static void   test_timeout( void)
    argv[ 2] = "30";
    argv[ 3] = NULL;
 
-   mulle_spawn_result_init( &r, NULL);
-   start  = now_seconds();
-   rval   = mulle_spawn_run( argv, 0.4, &r);
+   rval = mulle_spawn_open( &h, argv, MULLE_SPAWN_INHERIT, MULLE_SPAWN_PIPE,
+                            MULLE_SPAWN_INHERIT);
+   check( "timeout: open returns 0", rval == 0);
+   if( rval)
+      return;
+
+   /* it prints one line, then stalls for 30s; take the line first */
+   n = smoke_read_up_to( h.out, buffer, 4);
+   check( "timeout: output survives the kill",
+          n == 4 && ! strcmp( buffer, "out\n"));
+
+   /*
+    * `wait` only waits -- it does not kill at the deadline. So the deadline is
+    * the caller's to enforce: wait for it, see that it is still running, then
+    * terminate and reap. That is the whole "bounded child" the run call used to
+    * fold into one function.
+    */
+   start   = now_seconds();
+   rval    = mulle_spawn_wait( &h, 0.4, &r);
    elapsed = now_seconds() - start;
 
-   check( "timeout: run returns 0", rval == 0);
-   check( "timeout: terminated", r.status == mulle_spawn_terminated);
+   check( "timeout: it was still running at the deadline", rval == 0);
    check( "timeout: the deadline is enforced", elapsed < 3.0);
-   check( "timeout: output survives the kill", r.output && ! strcmp( r.output, "out\n"));
    if( verbose)
       mulle_printf( "     deadline fired after %.2fs\n", elapsed);
+
+   check( "timeout: terminate asks it to stop", mulle_spawn_terminate( &h) == 0);
+   check( "timeout: and it goes", mulle_spawn_wait( &h, 5.0, &r) == 1);
+
+#ifndef _WIN32
+   check( "timeout: stopped by SIGTERM",
+          r.status == mulle_spawn_signalled && r.signal_number == 15);
+#else
+   check( "timeout: stopped by TerminateProcess",
+          r.status == mulle_spawn_terminated);
+#endif
    show( "timeout", &r);
-   mulle_spawn_result_done( &r);
+
+   smoke_close( h.out);
+   h.out = -1;
+   mulle_spawn_close( &h, NULL);
 }
 
 
@@ -497,19 +618,18 @@ static void   test_cannot_run( void)
    argv[ 0] = "/nonexistent/mulle-spawn-smoke-program";
    argv[ 1] = NULL;
 
-   mulle_spawn_result_init( &r, NULL);
-   rval = mulle_spawn_run( argv, 5.0, &r);
+   rval = capture_run( argv, 5.0, NULL, 0, &r);
 
-   check( "cannot run: run returns -1", rval == -1);
+   check( "cannot run: open returns -1", rval == -1);
    check( "cannot run: status failed", r.status == mulle_spawn_failed);
    show( "cannot run", &r);
-   mulle_spawn_result_done( &r);
 }
 
 
 static void   test_exit_code( void)
 {
    struct mulle_spawn_result   r;
+   char                        out[ 8];
    char                        *argv[ 4];
    int                         rval;
 
@@ -518,15 +638,13 @@ static void   test_exit_code( void)
    argv[ 2] = "3";
    argv[ 3] = NULL;
 
-   mulle_spawn_result_init( &r, NULL);
-   rval = mulle_spawn_run( argv, 5.0, &r);
+   rval = capture_run( argv, 5.0, out, sizeof( out), &r);
 
-   check( "exit 3: run returns 0", rval == 0);
+   check( "exit 3: wait returns 1", rval == 1);
    check( "exit 3: exited", r.status == mulle_spawn_exited);
    check( "exit 3: exit code 3", r.exit_code == 3);
-   check( "exit 3: no output", r.length == 0 && r.output == NULL);
+   check( "exit 3: no output", out[ 0] == 0);
    show( "exit 3", &r);
-   mulle_spawn_result_done( &r);
 }
 
 
@@ -546,14 +664,12 @@ static void   test_signal( void)
    argv[ 1] = "--segv";
    argv[ 2] = NULL;
 
-   mulle_spawn_result_init( &r, NULL);
-   rval = mulle_spawn_run( argv, 5.0, &r);
+   rval = capture_run( argv, 5.0, NULL, 0, &r);
 
-   check( "signal: run returns 0", rval == 0);
+   check( "signal: wait returns 1", rval == 1);
    check( "signal: signalled", r.status == mulle_spawn_signalled);
    check( "signal: SIGSEGV recorded", r.signal_number == 11);
    show( "signal", &r);
-   mulle_spawn_result_done( &r);
 #else
    mulle_printf( "skip no POSIX signal_number on this platform\n");
 #endif
@@ -567,6 +683,7 @@ static void   test_signal( void)
 static void   test_reexec( void)
 {
    struct mulle_spawn_result   r;
+   char                        out[ 64];
    char                        *argv[ 4];
    int                         rval;
 
@@ -575,15 +692,13 @@ static void   test_reexec( void)
    argv[ 2] = "smoke";
    argv[ 3] = NULL;
 
-   mulle_spawn_result_init( &r, NULL);
-   rval = mulle_spawn_run( argv, 5.0, &r);
+   rval = capture_run( argv, 5.0, out, sizeof( out), &r);
 
-   check( "re-exec: run returns 0", rval == 0);
+   check( "re-exec: wait returns 1", rval == 1);
    check( "re-exec: exited", r.status == mulle_spawn_exited);
    check( "re-exec: the child's report came back",
-          r.output && ! strcmp( r.output, "child says smoke"));
+          ! strcmp( out, "child says smoke"));
    show( "re-exec", &r);
-   mulle_spawn_result_done( &r);
 }
 
 
@@ -653,7 +768,7 @@ static void   test_handle_banner( void)
    argv[ 2] = "6379";
    argv[ 3] = NULL;
 
-   mulle_spawn_result_init( &r, NULL);
+   mulle_spawn_result_init( &r);
 
    rval = mulle_spawn_open( &h, argv, MULLE_SPAWN_INHERIT, MULLE_SPAWN_DISCARD,
                             MULLE_SPAWN_PIPE);
@@ -691,7 +806,6 @@ static void   test_handle_banner( void)
 #endif
 
    check( "banner: close returns 0", mulle_spawn_close( &h, NULL) == 0);
-   mulle_spawn_result_done( &r);
 }
 
 
@@ -713,7 +827,7 @@ static void   test_handle_close_kills( void)
    argv[ 2] = "30";
    argv[ 3] = NULL;
 
-   mulle_spawn_result_init( &r, NULL);
+   mulle_spawn_result_init( &r);
 
    rval = mulle_spawn_open( &h, argv, MULLE_SPAWN_INHERIT, MULLE_SPAWN_PIPE,
                             MULLE_SPAWN_INHERIT);
@@ -728,7 +842,6 @@ static void   test_handle_close_kills( void)
    check( "close: close returns 0", mulle_spawn_close( &h, &r) == 0);
    check( "close: and calls it terminated", r.status == mulle_spawn_terminated);
 
-   mulle_spawn_result_done( &r);
 }
 
 
@@ -997,6 +1110,178 @@ static void   test_descriptor( void)
    check( "descriptor: and leaves nothing open",
           h.in == -1 && h.out == -1 && h.err == -1 && h.pid == 0);
 }
+
+
+/*
+ * The terminal case: a pty handed in as the child's stdin, and `new_session`
+ * set so the child claims it. This is the terminal emulator's launch -- the
+ * shell runs on the slave side of a pty and only does job control there when
+ * that pty is its controlling terminal.
+ *
+ * mulle-spawn does not make the pty (it never does); the parent does, with
+ * `posix_openpt`, and hands the slave over as a descriptor. What is being
+ * asserted is only what `new_session` promises: the child is its own session
+ * leader, it has a controlling terminal, and stdin is still that terminal.
+ *
+ * POSIX only. Windows has no controlling terminal in this sense, so there is
+ * no other side of this to compare against -- the flag is accepted there and
+ * does nothing, which is the Windows test's business and not this one's.
+ */
+#ifndef _WIN32
+static void   test_session( void)
+{
+   struct mulle_spawn_handle   h;
+   struct mulle_spawn_options  options;
+   char                        *argv[ 3];
+   char                        buffer[ 64];
+   int                         master;
+   int                         slave;
+   int                         n;
+
+   argv[ 0] = self_path;
+   argv[ 1] = "--session";
+   argv[ 2] = NULL;
+
+   /*
+    * Make a pty. Both ends are the parent's to start with; the slave is what
+    * the child gets on stdin, the master is what a terminal emulator would be
+    * reading and writing. `/dev/ptmx` hands back a master and, once unlocked,
+    * a slave that is a real tty.
+    */
+   master = posix_openpt( O_RDWR | O_NOCTTY);
+   check( "session: made a pty", master >= 0);
+   if( master < 0)
+      return;
+
+   check( "session: grantpt returns 0", grantpt( master) == 0);
+   check( "session: unlockpt returns 0", unlockpt( master) == 0);
+
+   slave = open( ptsname( master), O_RDWR | O_NOCTTY);
+   check( "session: opened the slave side", slave >= 0);
+   if( slave < 0)
+   {
+      close( master);
+      return;
+   }
+
+   mulle_spawn_options_init( &options);
+   options.in_descriptor = slave;
+   options.in_mode       = MULLE_SPAWN_DESCRIPTOR;
+   options.out_mode      = MULLE_SPAWN_PIPE;
+   options.new_session   = 1;
+
+   memset( buffer, 0, sizeof( buffer));
+   n = smoke_capture( argv, &options, buffer, sizeof( buffer));
+
+   check( "session: open returns 0", n >= 0);
+   check( "session: it leads its own session",
+          strstr( buffer, "session=yes\n") != NULL);
+   check( "session: it got a controlling terminal",
+          strstr( buffer, "ctty=yes\n") != NULL);
+   check( "session: and stdin is still that terminal",
+          strstr( buffer, "stdin=tty\n") != NULL);
+   smoke_show_lines( "session", buffer);
+
+   /* the slave is the caller's: the launch borrowed it, close did not take it */
+   check( "session: close left the slave open",
+          fcntl( slave, F_GETFD) >= 0);
+
+   /*
+    * And the other half: the same pty without the flag. The child is not a
+    * session leader and has no controlling terminal, because nobody made it
+    * one -- which is what makes the flag the difference and not the pty.
+    */
+   options.new_session = 0;
+
+   memset( buffer, 0, sizeof( buffer));
+   n = smoke_capture( argv, &options, buffer, sizeof( buffer));
+
+   check( "session: without the flag it still runs", n >= 0);
+   check( "session: but it is not a session leader",
+          strstr( buffer, "session=no\n") != NULL);
+   check( "session: and it has no controlling terminal",
+          strstr( buffer, "ctty=no\n") != NULL);
+   smoke_show_lines( "session", buffer);
+
+   close( slave);
+   close( master);
+
+   /*
+    * ConPTY has no POSIX meaning: the pty is the caller's here, so a request
+    * for the library to make a pseudoconsole is refused rather than ignored.
+    * This is the one part of the ConPTY story that can be measured without
+    * Windows.
+    */
+   mulle_spawn_options_init( &options);
+   options.conpty = 1;
+
+   errno = 0;
+   check( "conpty: is refused on POSIX",
+          mulle_spawn_open_with_options( &h, argv, &options) == -1 &&
+          errno == ENOTSUP);
+}
+#endif
+
+
+#ifdef _WIN32
+/*
+ * The pseudoconsole, which only exists on Windows 10 1809 and later.
+ *
+ * What is asserted is the launch itself: a program runs on a console the
+ * library made, the master comes back as a read and a write descriptor named
+ * `in`/`out` with no `err`, and the child is reaped. That is exactly where the
+ * one bug this test exists for lived -- a wrong `PROC_THREAD_ATTRIBUTE_
+ * PSEUDOCONSOLE` number made `CreateProcessW` reject the launch with "Unhandled
+ * attribute", and `open` returned -1 on a system that supports ConPTY fine.
+ *
+ * The child is silent (`cmd /c exit`) on purpose. A console child's output is
+ * the conhost's to route back over the master, and Wine's conhost does not: it
+ * will start the process on a pseudoconsole and still leave its stdio on the
+ * parent console, so a child that `echo`ed would spill into this test's own
+ * stdout and wreck the recorded output. Real Windows routes it; a test that
+ * needs no output therefore passes on both, and still catches the launch bug.
+ *
+ * A machine without ConPTY is a different, correct answer: the launch is
+ * refused with ENOTSUP and nothing is left open, which is the promise the
+ * header makes. Both outcomes are handled; either is a pass.
+ */
+static void   test_conpty( void)
+{
+   struct mulle_spawn_handle   h;
+   struct mulle_spawn_options  options;
+   char                        *argv[ 4 ];
+
+   argv[ 0] = "cmd.exe";
+   argv[ 1] = "/c";
+   argv[ 2] = "exit 0";
+   argv[ 3] = NULL;
+
+   mulle_spawn_options_init( &options);
+   options.conpty = 1;
+
+   errno = 0;
+   if( mulle_spawn_open_with_options( &h, argv, &options) == -1)
+   {
+      int   saved = errno;
+
+      if( verbose)
+         mulle_printf( "     conpty: refused, errno=%d\n", saved);
+      check( "conpty: a system without it refuses", saved == ENOTSUP);
+      check( "conpty: and leaves nothing open",
+             h.in == -1 && h.out == -1 && h.err == -1 && h.pid == 0);
+      return;
+   }
+
+   check( "conpty: open returns 0", 1);
+   check( "conpty: the master is a read and a write descriptor",
+          h.in >= 0 && h.out >= 0 && h.in != h.out);
+   check( "conpty: stderr is the terminal too", h.err == -1);
+   check( "conpty: it has a pid", h.pid != 0);
+
+   check( "conpty: the child stopped", mulle_spawn_wait( &h, 5.0, NULL) == 1);
+   check( "conpty: close returns 0", mulle_spawn_close( &h, NULL) == 0);
+}
+#endif
 
 
 /*
@@ -1426,6 +1711,11 @@ int   main( int argc, char **argv)
    test_environment();
    test_directory();
    test_descriptor();
+#ifndef _WIN32
+   test_session();
+#else
+   test_conpty();
+#endif
    test_detach();
    test_interrupt_suspend();
 

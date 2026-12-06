@@ -68,13 +68,16 @@ uint32_t   mulle_spawn_get_version( void);
 
 
 /*
- * Run a program and collect what it prints, under a deadline.
+ * Start a program, talk to it, and find out how it ended.
  *
- * This is the portable "bounded child": a subprocess, its `stdout`, and a
- * wall-clock limit that is enforced rather than merely reported. It exists
- * because `fork()` is not a portable way to get a second process, and because
- * the interesting failure mode of a child is not a wrong answer but no answer
- * at all -- which no amount of error checking inside the child can cover.
+ * `mulle_spawn_open` is the primitive: it starts a child and hands back whatever
+ * of its `stdin`/`stdout`/`stderr` you asked for, as descriptors. `wait` and
+ * `close` answer "how did it end", under a wall-clock limit that is enforced
+ * rather than merely reported. mulle-spawn does not collect the child's output
+ * for you -- there is one reader for a pipe, and here you are it -- because a
+ * buffer that mirrors a child's stream grows without bound and can take the
+ * machine down. If you want the output, you read it; if you don't, you ask for
+ * `MULLE_SPAWN_DISCARD` and it goes to the null device.
  *
  * The contract, which is deliberately narrow so it can be the same code on
  * every platform:
@@ -83,25 +86,16 @@ uint32_t   mulle_spawn_get_version( void);
  *     resolve it (`execvp` semantics, so `PATH` is honored). Pass an absolute
  *     path if you mean one, and see `mulle_spawn_get_executable_path` for the
  *     "run me again" case.
- *   - The child's `stdout` is replaced by a pipe and captured. It is captured
- *     *only* as bytes; mulle-spawn does not know it is text. It is NUL
- *     terminated for convenience, but `length` is the truth. The one byte
- *     mulle-spawn does touch is the `\r` of a `\r\n` pair, which a Windows CRT
- *     inserts behind the child's back for every `\n` it writes: that is undone,
- *     so a child that printed `a\nb\n` reads as `a\nb\n` on every platform.
- *   - `stdin` and `stderr` are inherited unchanged. `stderr` is left alone on
- *     purpose: it is where a message about the child belongs, and where the
- *     caller's own diagnostics should be able to survive it.
- *   - The child runs to completion, or until `timeout` seconds have elapsed,
- *     whichever comes first. A negative `timeout` means "no deadline".
+ *   - Each of `stdin`, `stdout` and `stderr` is `MULLE_SPAWN_PIPE` (a
+ *     descriptor in the handle), `MULLE_SPAWN_INHERIT` (the parent's own), or
+ *     `MULLE_SPAWN_DISCARD` (the null device). The bytes you read are bytes as
+ *     the child wrote them; mulle-spawn does not reinterpret them.
+ *   - The child runs to completion, or until `wait`/`close` has waited
+ *     `timeout` seconds, whichever comes first. A negative `timeout` means "no
+ *     deadline".
  *   - When the deadline passes the child is terminated unconditionally, and
  *     `mulle_spawn_terminated` is the verdict. There is no cooperative
  *     shutdown: the cases worth covering are the ones that cannot cooperate.
- *
- * Output and termination are independent. A child that printed something and
- * then outlived its deadline still leaves that output in `output`, with
- * `mulle_spawn_terminated` in `status`. Callers that asked a question usually
- * want the output; callers measuring liveness usually want the status.
  *
  * On POSIX a child that cannot be executed at all exits with 127, the
  * convention a shell uses, and explains itself on `stderr`.
@@ -117,74 +111,39 @@ enum mulle_spawn_status
 
 
 /*
- * `output` is allocated with `allocator` (which may be NULL for the default
- * allocator) and is owned by this struct: hand it to `mulle_spawn_result_done`
- * when done. `signal_number` stays 0 on platforms without signals.
+ * The child's fate, and nothing else. mulle-spawn does not collect stdout:
+ * whether a child's output is read, kept, streamed or thrown away is the
+ * caller's decision, made against the descriptors `mulle_spawn_open` returns.
+ * This struct answers only "how did it end" -- it is filled in by `wait` and
+ * `close`, is pure output, and holds nothing that has to be freed.
+ *
+ * `signal_number` stays 0 on platforms without signals.
  */
 struct mulle_spawn_result
 {
-   char                     *output;
-   size_t                   length;
-   int                      status;          /* enum mulle_spawn_status */
-   int                      exit_code;
-   int                      signal_number;
-
-   struct mulle_allocator   *allocator;
+   int   status;          /* enum mulle_spawn_status */
+   int   exit_code;
+   int   signal_number;
 };
 
 
-static inline void   _mulle_spawn_result_init( struct mulle_spawn_result *p,
-                                               struct mulle_allocator *allocator)
+static inline void   _mulle_spawn_result_init( struct mulle_spawn_result *p)
 {
-   p->output        = NULL;
-   p->length        = 0;
    p->status        = mulle_spawn_unknown;
    p->exit_code     = 0;
    p->signal_number = 0;
-   p->allocator     = allocator;
 }
 
 
-static inline void   mulle_spawn_result_init( struct mulle_spawn_result *p,
-                                               struct mulle_allocator *allocator)
+static inline void   mulle_spawn_result_init( struct mulle_spawn_result *p)
 {
    if( p)
-      _mulle_spawn_result_init( p, allocator);
+      _mulle_spawn_result_init( p);
 }
 
 
-/* releases `output` and resets the struct, the allocator is kept */
-MULLE__SPAWN_GLOBAL
-void   mulle_spawn_result_done( struct mulle_spawn_result *p);
-
-
-/*
- * Internal: appends to the capture, growing it as needed. `capacity` is the
- * size of the `output` allocation and is carried by the caller, because it is
- * not part of the result. Shared by the platform backends, so it is declared
- * here rather than duplicated in both.
- */
-int   _mulle_spawn_append( struct mulle_spawn_result *p,
-                           size_t *capacity,
-                           char *bytes,
-                           size_t length);
-
-
-/* run forever */
+/* wait forever */
 #define MULLE_SPAWN_NO_TIMEOUT   (-1.0)
-
-
-/*
- * Returns 0 if a child process was created and its fate is in `p`, -1 if not
- * (in which case `p->status` is `mulle_spawn_failed` and `p->output` is NULL).
- *
- * `p->output` may be NULL with a non-zero `length` being impossible: an
- * empty capture is `output == NULL, length == 0`.
- */
-MULLE__SPAWN_GLOBAL
-int   mulle_spawn_run( char * const *argv,
-                       mulle_relativetime_t timeout,
-                       struct mulle_spawn_result *p);
 
 
 /*
@@ -202,16 +161,14 @@ int   mulle_spawn_get_executable_path( char *buf, size_t length);
 /*
  * Run a program and *keep* it: the handle shaped half.
  *
- * `mulle_spawn_run` waits for the child to come back, which is the wrong shape
- * for a server, a filter, or anything else you intend to talk to. A handle is
- * the same spawn without the waiting -- `open` starts the program, the ends of
+ * This is the only way to start a child: `open` starts the program, the ends of
  * its standard streams come back as descriptors, and it stays alive until you
- * terminate it and close the handle.
+ * terminate it and close the handle. There is no "run it and hand me everything
+ * it printed" call, because a buffer that mirrors a child's stream grows without
+ * bound. The output is yours to read, or to send to `MULLE_SPAWN_DISCARD`.
  *
- * What a handle deliberately does *not* do is capture. There is one reader for
- * a pipe and here the caller is it; capturing would take that away and hand
- * back a buffer that arrives too late to answer with. So `wait` and `close`
- * report the child's fate and leave `output` NULL -- the stream was yours.
+ * `wait` and `close` report the child's fate -- status, exit code, signal --
+ * and nothing else.
  *
  * The descriptors are read/write descriptors, `read`/`write` on POSIX and the
  * same names on the Windows CRT over the pipe, so a caller speaking a protocol
@@ -311,6 +268,54 @@ struct mulle_spawn_options
     */
    int            new_process_group;
 
+   /*
+    * POSIX: make the child a session leader and, when its stdin is a
+    * descriptor (MULLE_SPAWN_DESCRIPTOR), give it that descriptor as its
+    * controlling terminal.
+    *
+    * A terminal emulator starts its shell on the slave side of a pty, and the
+    * shell only does job control -- and only gets SIGWINCH and a foreground
+    * process group the emulator can ask about -- when the pty is its
+    * controlling terminal. That takes `setsid()` and `TIOCSCTTY` between the
+    * fork and the exec, which is exactly where this flag is applied.
+    *
+    * It is opt-in because it is not neutral: a session leader with a new
+    * controlling terminal is a different process than a plain child, and only
+    * a caller that handed in a tty wants to be one. Windows has no controlling
+    * terminal in this sense, so the flag is accepted and ignored there.
+    */
+   int            new_session;
+
+   /*
+    * Windows: start the child on a pseudoconsole (ConPTY) and hand back the
+    * terminal's master side, which is what `mulle_spawn_open` cannot do.
+    *
+    * This is the Windows counterpart of the POSIX pty: a child that believes it
+    * is talking to a terminal -- `cmd.exe`, `powershell.exe`, a full screen
+    * program, anything that asks the console for its size or colours -- runs on
+    * a console that this library creates for it. Unlike POSIX, there is no pty
+    * to make beforehand and pass in on a descriptor, so the library makes the
+    * pseudoconsole itself.
+    *
+    * When set, the modes of stdin and stdout are ignored: the child is attached
+    * to the pseudoconsole, and the terminal's master comes back in the handle --
+    * write to it on h->in, read from it on h->out (two descriptors, because a
+    * pseudoconsole is two pipes underneath, even though a terminal looks like
+    * one channel). stderr goes to the terminal with stdout, so h->err is -1.
+    * The size is `conpty_columns` by `conpty_rows`, defaulting to 80x24 when
+    * either is not positive.
+    *
+    * It is resolved from `kernel32` at launch, because ConPTY is Windows 10
+    * 1809 and later: a system that does not have it refuses the launch with
+    * `errno` as ENOTSUP rather than failing to load the library. POSIX has the
+    * real pty already (open the slave, pass it as MULLE_SPAWN_DESCRIPTOR, set
+    * `new_session`), so there the flag is refused with ENOTSUP too -- it is not
+    * a thing to quietly ignore.
+    */
+   int            conpty;
+   int            conpty_columns;
+   int            conpty_rows;
+
    int            in_mode;
    int            out_mode;
    int            err_mode;
@@ -325,6 +330,10 @@ static inline void   _mulle_spawn_options_init( struct mulle_spawn_options *p)
    p->out_descriptor    = -1;
    p->err_descriptor    = -1;
    p->new_process_group = 0;
+   p->new_session       = 0;
+   p->conpty            = 0;
+   p->conpty_columns    = 0;
+   p->conpty_rows       = 0;
    p->in_mode           = MULLE_SPAWN_INHERIT;
    p->out_mode          = MULLE_SPAWN_INHERIT;
    p->err_mode          = MULLE_SPAWN_INHERIT;
@@ -362,7 +371,7 @@ struct mulle_spawn_handle
     * everywhere, and windows.h or sys/wait.h have no business being. Each
     * backend static asserts that what it puts here fits.
     */
-   void                     *platform[ 4];
+   void                     *platform[ 8];
 };
 
 
@@ -437,7 +446,7 @@ int   mulle_spawn_open_with_options( struct mulle_spawn_handle *h,
  * recorded in it.
  *
  * A stopped child is not necessarily a successful one, and `p->status` is what
- * says which it was, exactly as it would from `mulle_spawn_run`.
+ * says which it was.
  */
 MULLE__SPAWN_GLOBAL
 int   mulle_spawn_wait( struct mulle_spawn_handle *h,

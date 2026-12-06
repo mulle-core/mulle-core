@@ -229,7 +229,17 @@ can be passed to any code following the `mulle_allocator` protocol.
 - **Parameters:**
   - `arena`: Pointer to uninitialized `mulle_arena` structure.
   - `page_size`: Size of each allocation page. `0` selects a sensible default (4096). Larger values mean fewer system allocations but higher memory overhead.
-  - `allocator`: Unused, present for API consistency. The arena uses the default allocator internally for page management.
+  - `allocator`: Backing allocator for pages and bookkeeping. `NULL` selects the default allocator. Its `fail` handler (or `mulle_allocation_fail`) aborts on allocation failure; the arena never returns `NULL` from a growing allocation.
+
+**`_mulle_arena_init_fixed(struct mulle_arena *arena, size_t capacity, struct mulle_allocator *allocator)`**
+
+- **Purpose:** Initialize the arena as a **fixed-capacity (static) arena**. One page of exactly `capacity` usable bytes is allocated once and the arena never grows.
+- **Parameters:**
+  - `arena`: Pointer to uninitialized `mulle_arena` structure.
+  - `capacity`: Usable byte budget. Must be > 0. Alignment padding counts against the budget.
+  - `allocator`: Backing allocator for the page. `NULL` selects the default.
+- **Behavior:** Use `_mulle_arena_try_alloc` to get `NULL` on exhaustion instead of aborting. The fatal `_mulle_arena_alloc` path and the allocator interface still abort when the budget is exhausted. `_rewind` / non-freeing `_reset_*` keep and zero the single page; a freeing `_reset` frees it and the next allocation reallocates it lazily. Suits per-frame scratch memory, bounded request buffers and jobs with a hard memory budget.
+- **Note:** The single page is always handed out zeroed, exactly as in growing mode (see `dox/ARENA-REUSE-ZEROING.md`).
 
 **`_mulle_arena_done(struct mulle_arena *arena)`**
 
@@ -260,6 +270,11 @@ can be passed to any code following the `mulle_allocator` protocol.
   - `alignment`: Required alignment (must be a power of 2, minimum 1).
 - **Returns:** Pointer to the allocated memory.
 
+**`_mulle_arena_try_alloc(struct mulle_arena *arena, size_t size, unsigned int alignment)`**
+
+- **Purpose:** Allocate from the arena, returning `NULL` on failure to fit. On a growing arena it delegates to `_mulle_arena_alloc`, so callers can use it uniformly. The natural interface for a fixed-capacity arena.
+- **Returns:** The zeroed block, or `NULL` if the request is invalid (`size` 0, non-power-of-two alignment, overflow) or a fixed arena is exhausted.
+
 **`_mulle_arena_calloc(struct mulle_arena *arena, size_t size, unsigned int alignment)`**
 
 - **Purpose:** Allocate zero-initialized memory from the arena.
@@ -289,14 +304,21 @@ can be passed to any code following the `mulle_allocator` protocol.
 
 **`_mulle_arena_get_page_count(struct mulle_arena *arena)`**
 
-- **Purpose:** Get the number of pages allocated by the arena.
+- **Purpose:** Get the number of pages allocated by the arena. A fixed arena reports `1` (or `0` after a freeing reset, until the next allocation).
+
+**`_mulle_arena_get_capacity(struct mulle_arena *arena)`**
+
+- **Purpose:** Get the usable byte budget of a fixed arena, or `0` for a growing arena.
 
 #### NULL-safe Wrappers
 
-`mulle_arena_init(...)`, `mulle_arena_done(...)`, `mulle_arena_reset(...)`,
-`mulle_arena_reset_keep_pages(...)`, `mulle_arena_reset_keep_percentage(...)`,
-`mulle_arena_alloc(...)`, `mulle_arena_calloc(...)`, `mulle_arena_memdup(...)`,
-`mulle_arena_strdup(...)`, `mulle_arena_get_allocator(...)`, `mulle_arena_get_page_count(...)`
+`mulle_arena_init(...)`, `mulle_arena_init_fixed(...)`, `mulle_arena_done(...)`,
+`mulle_arena_reset(...)`, `mulle_arena_reset_keep_pages(...)`,
+`mulle_arena_reset_keep_percentage(...)`, `mulle_arena_alloc(...)`,
+`mulle_arena_try_alloc(...)`, `mulle_arena_calloc(...)`,
+`mulle_arena_memdup(...)`, `mulle_arena_strdup(...)`,
+`mulle_arena_get_allocator(...)`, `mulle_arena_get_page_count(...)`,
+`mulle_arena_get_capacity(...)`
 
 - **Purpose:** Same as their leading-underscore counterparts, but safely handle a NULL `arena` pointer (return NULL/0 or do nothing). Allocation wrappers also return NULL when `size` is 0.
 

@@ -15,36 +15,6 @@
 #define _mulle_container_debug_include_h__
 
 // To remove the following dependency (headers and library) completely:
-//   `mulle-sde dependency remove mulle-c11`
-// (Use 219C3290-98C4-46E8-91FE-8F9E62B98360 instead of mulle-c11, if there are duplicate entries)
-//
-// You can tweak the following #include with these commands:
-//    remove #include: `mulle-sde dependency mark mulle-c11 no-header`
-//    rename              : `mulle-sde dependency|library set mulle-c11 include whatever.h`
-//    reorder             : `mulle-sde dependency move mulle-c11 <up|down>`
-//    toggle objc         : `mulle-sde dependency mark mulle-c11 [no-]import`
-//    toggle public       : `mulle-sde dependency mark mulle-c11 [no-]public`
-//    toggle optional     : `mulle-sde dependency mark mulle-c11 [no-]require`
-//    remove for platform : `mulle-sde dependency mark mulle-c11 no-platform-<uname>`
-//        (use `mulle-sourcetree-to-c --unames` to list known values)
-#include <mulle-c11/mulle-c11.h>   // mulle-c11
-
-// To remove the following dependency (headers and library) completely:
-//   `mulle-sde dependency remove mulle-buffer`
-// (Use 95C23FBC-93AE-4877-A6F3-AC64A607CB73 instead of mulle-buffer, if there are duplicate entries)
-//
-// You can tweak the following #include with these commands:
-//    remove #include: `mulle-sde dependency mark mulle-buffer no-header`
-//    rename              : `mulle-sde dependency|library set mulle-buffer include whatever.h`
-//    reorder             : `mulle-sde dependency move mulle-buffer <up|down>`
-//    toggle objc         : `mulle-sde dependency mark mulle-buffer [no-]import`
-//    toggle public       : `mulle-sde dependency mark mulle-buffer [no-]public`
-//    toggle optional     : `mulle-sde dependency mark mulle-buffer [no-]require`
-//    remove for platform : `mulle-sde dependency mark mulle-buffer no-platform-<uname>`
-//        (use `mulle-sourcetree-to-c --unames` to list known values)
-#include <mulle-buffer/mulle-buffer.h>   // mulle-buffer
-
-// To remove the following dependency (headers and library) completely:
 //   `mulle-sde dependency remove mulle-container`
 // (Use 94398F0C-B5ED-4EB9-9A69-9C42E3B50A3B instead of mulle-container, if there are duplicate entries)
 //

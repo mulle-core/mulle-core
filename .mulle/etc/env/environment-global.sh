@@ -34,3 +34,9 @@ export MULLE_SOURCETREE_TO_C_INCLUDE_FILE="${PROJECT_SOURCE_DIR}/mulle-core/_mul
 export MULLE_SOURCETREE_TO_C_PRIVATEINCLUDE_FILE="NO"
 
 
+#
+#
+#
+export MULLE__STORAGE_URL="/home/src/srcO/mulle-c/mulle-storage"
+
+

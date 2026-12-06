@@ -1,33 +1,34 @@
 ok   self path: found
 ok   self path: names this program
-ok   echo: run returns 0
+ok   echo: wait returns 1
 ok   echo: exited
 ok   echo: exit code 0
 ok   echo: captured stdout
-     echo: status=2 exit=0 signal=0 length=6 output=<hello
->
-ok   timeout: run returns 0
-ok   timeout: terminated
-ok   timeout: the deadline is enforced
+     echo: status=2 exit=0 signal=0
+ok   timeout: open returns 0
 ok   timeout: output survives the kill
-     timeout: status=4 exit=0 signal=0 length=4 output=<out
->
-ok   cannot run: run returns -1
+ok   timeout: it was still running at the deadline
+ok   timeout: the deadline is enforced
+ok   timeout: terminate asks it to stop
+ok   timeout: and it goes
+ok   timeout: stopped by SIGTERM
+     timeout: status=3 exit=0 signal=15
+ok   cannot run: open returns -1
 ok   cannot run: status failed
-     cannot run: status=1 exit=0 signal=0 length=0 output=<>
-ok   exit 3: run returns 0
+     cannot run: status=1 exit=0 signal=0
+ok   exit 3: wait returns 1
 ok   exit 3: exited
 ok   exit 3: exit code 3
 ok   exit 3: no output
-     exit 3: status=2 exit=3 signal=0 length=0 output=<>
-ok   signal: run returns 0
+     exit 3: status=2 exit=3 signal=0
+ok   signal: wait returns 1
 ok   signal: signalled
 ok   signal: SIGSEGV recorded
-     signal: status=3 exit=0 signal=11 length=0 output=<>
-ok   re-exec: run returns 0
+     signal: status=3 exit=0 signal=11
+ok   re-exec: wait returns 1
 ok   re-exec: exited
 ok   re-exec: the child's report came back
-     re-exec: status=2 exit=0 signal=0 length=16 output=<child says smoke>
+     re-exec: status=2 exit=0 signal=0
 ok   handle: open returns 0
 ok   handle: both ends came back
 ok   handle: stderr was left inherited
@@ -90,6 +91,25 @@ ok   descriptor: it wrote where it was told
 ok   descriptor: one that is not open is refused
 ok   descriptor: and errno says EBADF
 ok   descriptor: and leaves nothing open
+ok   session: made a pty
+ok   session: grantpt returns 0
+ok   session: unlockpt returns 0
+ok   session: opened the slave side
+ok   session: open returns 0
+ok   session: it leads its own session
+ok   session: it got a controlling terminal
+ok   session: and stdin is still that terminal
+     session: session=yes
+     session: stdin=tty
+     session: ctty=yes
+ok   session: close left the slave open
+ok   session: without the flag it still runs
+ok   session: but it is not a session leader
+ok   session: and it has no controlling terminal
+     session: session=no
+     session: stdin=tty
+     session: ctty=no
+ok   conpty: is refused on POSIX
 ok   detach: open returns 0
 ok   detach: it is a real process
 ok   detach: returns 0

@@ -105,7 +105,6 @@ support files.
 | [mulle-rbtree](https://github.com/mulle-c/mulle-rbtree) | 🍫 mulle-rbtree organizes data in a red/black tree
 | [mulle-regex](https://github.com/mulle-c/mulle-regex) | 📣 Unicode regex library
 | [mulle-slug](https://github.com/mulle-c/mulle-slug) | 🐌 Creates URL slugs
-| [mulle-storage](https://github.com/mulle-c/mulle-storage) | 🛅 Memory management for tree nodes
 | [mulle-unicode](https://github.com/mulle-c/mulle-unicode) | 🈚 Unicode ctype like library
 | [mulle-url](https://github.com/mulle-c/mulle-url) | 🈷️ Support for URL parsing
 | [mulle-utf](https://github.com/mulle-c/mulle-utf) | 🔤 UTF8-16-32 analysis and manipulation library
@@ -116,6 +115,7 @@ support files.
 | [mulle-fifo](https://github.com/mulle-concurrent/mulle-fifo) | 🐍 mulle-fifo fixed sized producer/consumer FIFOs holding `void *`
 | [mulle-linkedlist](https://github.com/mulle-concurrent/mulle-linkedlist) | 🔂 mulle-linkedlist a lock-free intrusive linked list
 | [mulle-multififo](https://github.com/mulle-concurrent/mulle-multififo) | 🐛 mulle-multififo multi-producer/multi-consumer FIFO holding `void *`
+| [mulle-slab](https://github.com/mulle-concurrent/mulle-slab) | ⚡ Thread-safe bump allocator with atomic fast path
 | [mulle-thread](https://github.com/mulle-concurrent/mulle-thread) | 🔠 Cross-platform thread/mutex/tss/atomic operations in C
 | [dlfcn-win32](https://github.com/mulle-core/dlfcn-win32) | dlfcn-win32 [![Build status](https://ci.appveyor.com/api/projects/status/celmbkqj0k41fk04/branch/master?svg=true)](https://ci.appveyor.com/project/dlfcn-win32/dlfcn-win32/branch/master)
 | [mulle-container-debug](https://github.com/mulle-core/mulle-container-debug) | 🛄 Debugging support for mulle-container
@@ -125,7 +125,8 @@ support files.
 | [mulle-mmap](https://github.com/mulle-core/mulle-mmap) | 🇧🇿 Memory mapped file access
 | [mulle-rbtree-debug](https://github.com/mulle-core/mulle-rbtree-debug) | 🍫 mulle-rbtree-debug organizes data in a red/black tree
 | [mulle-socket](https://github.com/mulle-core/mulle-socket) | 🧦 TCP that reads the same on both sides of the fence
-| [mulle-spawn](https://github.com/mulle-core/mulle-spawn) | 🛸 Run a program, keep its output, outlive it if need be
+| [mulle-spawn](https://github.com/mulle-core/mulle-spawn) | 🛸 Run a program, talk to it, outlive it if need be
+| [mulle-storage](https://github.com/mulle-core/mulle-sprintf) | 🔢 An extensible sprintf function supporting stdarg and mulle-vararg
 | [mulle-sprintf](https://github.com/mulle-core/mulle-sprintf) | 🔢 An extensible sprintf function supporting stdarg and mulle-vararg
 | [mulle-time](https://github.com/mulle-core/mulle-time) | 🕕 Simple time types with arithmetic on timespec and timeval
 
@@ -152,7 +153,7 @@ with `-lmulle-core`.
 
 ### Add as a dependency with mulle-sde
 
-Use [mulle-sde](//github.com/mulle-sde) to add mulle-core to your project:
+Use [mulle-sde](https://mulle-sde.github.io/) to add mulle-core to your project:
 
 ``` sh
 mulle-sde add github:mulle-core/mulle-core
@@ -187,7 +188,7 @@ target_link_libraries( ${PROJECT_NAME} PRIVATE mulle-core)
 
 ## Install
 
-Use [mulle-sde](//github.com/mulle-sde) to build and install mulle-core and all dependencies:
+Use [mulle-sde](https://mulle-sde.github.io/) to build and install mulle-core and all dependencies:
 
 ``` sh
 mulle-sde install --prefix /usr/local \

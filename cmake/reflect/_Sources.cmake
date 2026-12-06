@@ -100,6 +100,7 @@ src/mulle-rbtree/mulle--rbtree.c
 src/mulle-rbtree/mulle-rbtree.c
 src/mulle-regex/mulle-utf32regex.c
 src/mulle-regex/mulle-utf32regex-substitute.c
+src/mulle-slab/mulle-slab.c
 src/mulle-slug/mulle-slug.c
 src/mulle-socket/mulle-socket.c
 src/mulle-socket/mulle-socket-posix.c

@@ -1,30 +1,31 @@
 ok   self path: found
 ok   self path: names this program
-ok   echo: run returns 0
+ok   echo: wait returns 1
 ok   echo: exited
 ok   echo: exit code 0
 ok   echo: captured stdout
-     echo: status=2 exit=0 signal=0 length=6 output=<hello
->
-ok   timeout: run returns 0
-ok   timeout: terminated
-ok   timeout: the deadline is enforced
+     echo: status=2 exit=0 signal=0
+ok   timeout: open returns 0
 ok   timeout: output survives the kill
-     timeout: status=4 exit=0 signal=0 length=4 output=<out
->
-ok   cannot run: run returns -1
+ok   timeout: it was still running at the deadline
+ok   timeout: the deadline is enforced
+ok   timeout: terminate asks it to stop
+ok   timeout: and it goes
+ok   timeout: stopped by TerminateProcess
+     timeout: status=4 exit=0 signal=0
+ok   cannot run: open returns -1
 ok   cannot run: status failed
-     cannot run: status=1 exit=0 signal=0 length=0 output=<>
-ok   exit 3: run returns 0
+     cannot run: status=1 exit=0 signal=0
+ok   exit 3: wait returns 1
 ok   exit 3: exited
 ok   exit 3: exit code 3
 ok   exit 3: no output
-     exit 3: status=2 exit=3 signal=0 length=0 output=<>
+     exit 3: status=2 exit=3 signal=0
 skip no POSIX signal_number on this platform
-ok   re-exec: run returns 0
+ok   re-exec: wait returns 1
 ok   re-exec: exited
 ok   re-exec: the child's report came back
-     re-exec: status=2 exit=0 signal=0 length=16 output=<child says smoke>
+     re-exec: status=2 exit=0 signal=0
 ok   handle: open returns 0
 ok   handle: both ends came back
 ok   handle: stderr was left inherited
@@ -85,6 +86,12 @@ ok   descriptor: it wrote where it was told
      descriptor: through-a-pipe
 ok   descriptor: one that is not open is refused
 ok   descriptor: and leaves nothing open
+ok   conpty: open returns 0
+ok   conpty: the master is a read and a write descriptor
+ok   conpty: stderr is the terminal too
+ok   conpty: it has a pid
+ok   conpty: the child stopped
+ok   conpty: close returns 0
 ok   detach: open returns 0
 ok   detach: it is a real process
 ok   detach: returns 0

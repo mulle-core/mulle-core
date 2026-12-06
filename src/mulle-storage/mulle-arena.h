@@ -61,6 +61,15 @@
 //
 // Oversized allocations (larger than page_size) get their own dedicated page.
 //
+// Fixed-capacity (static) arena:
+//   Initialize with `_mulle_arena_init_fixed` to preallocate one page of an
+//   exact byte budget and never grow. Allocate from it with
+//   `_mulle_arena_try_alloc`, which returns NULL when the request does not
+//   fit (alignment padding counts against the budget) instead of growing. The
+//   fatal `_mulle_arena_alloc` path and the allocator interface still abort on
+//   exhaustion. `_rewind`/non-freeing `_reset_*` keep and zero the single page;
+//   a freeing reset frees it and the next allocation reallocates it lazily.
+//
 struct mulle_arena
 {
    MULLE_ALLOCATOR_BASE;
@@ -73,6 +82,8 @@ struct mulle_arena
    size_t                       _page_index;  // index of current page in _pages
    size_t                       *_used;       // per-page high-water bytes
    size_t                       _used_cap;
+   size_t                       _capacity;    // fixed-mode byte budget, 0 = growing
+   int                          _fixed;       // no growth, single page
 };
 
 
@@ -201,6 +212,76 @@ static inline void
    arena->_allocator = allocator;
    arena->_page_size = page_size;
    _mulle__pointerarray_init( &arena->_pages, 8, allocator);
+}
+
+
+/**
+ * Initialize the arena as a fixed-capacity (static) arena.
+ *
+ * One single page of exactly `capacity` usable bytes is allocated once and the
+ * arena never grows. Allocation that does not fit the remaining space is
+ * reported through `_mulle_arena_try_alloc` (returns NULL) rather than by
+ * growing. The fatal `_mulle_arena_alloc` path and the allocator interface
+ * still abort on exhaustion (via the failure handler), so use
+ * `_mulle_arena_try_alloc` when you want to reject a request as an ordinary
+ * result.
+ *
+ * Alignment padding counts against the capacity, so a largish alignment can
+ * make a request fail even though its payload alone would fit.
+ *
+ * `_rewind` and the non-freeing `_reset_*` calls keep and zero the single page;
+ * `_reset_keep_pages( arena, 0)` frees it, and the next allocation reallocates
+ * it lazily. Pages are always handed out zeroed, exactly as in growing mode.
+ *
+ * This suits per-frame scratch memory, bounded request buffers and jobs with a
+ * hard memory budget.
+ *
+ * @param arena      The arena to initialize.
+ * @param capacity   Usable bytes. Must be greater than 0.
+ * @param allocator  Backing allocator for the page. NULL selects the default.
+ */
+MULLE_C_NONNULL_FIRST
+static inline void
+   _mulle_arena_init_fixed( struct mulle_arena *arena,
+                            size_t capacity,
+                            struct mulle_allocator *allocator)
+{
+   char   *page;
+
+   if( ! allocator)
+      allocator = &mulle_allocator_default;
+
+   if( ! capacity)
+      _mulle_allocator_abort( allocator, NULL, 0);
+   if( capacity > (size_t) PTRDIFF_MAX)
+      _mulle_allocator_abort( allocator, NULL, capacity);
+
+   memset( arena, 0, sizeof( *arena));
+
+   arena->calloc       = _mulle_arena_calloc_v;
+   arena->reallocarray = _mulle_arena_reallocarray_v;
+   arena->free         = _mulle_arena_free_v;
+   arena->fail         = allocator->fail ? allocator->fail
+                                         : mulle_allocation_fail;
+   arena->abafree      = NULL;
+   arena->aba          = NULL;
+
+   arena->_allocator = allocator;
+   arena->_page_size = capacity;
+   arena->_capacity  = capacity;
+   arena->_fixed     = 1;
+
+   _mulle__pointerarray_init( &arena->_pages, 1, allocator);
+
+   page = _mulle_allocator_calloc( allocator, 1, capacity);
+   _mulle__pointerarray_add( &arena->_pages, page, allocator);
+
+   arena->_used     = _mulle_allocator_calloc( allocator, 1, sizeof( size_t));
+   arena->_used_cap = 1;
+
+   arena->_current    = page;
+   arena->_sentinel   = page + capacity;
+   arena->_page_index = 0;
 }
 
 
@@ -405,10 +486,79 @@ static inline void *
 
    if( end > arena->_sentinel)
    {
+      if( arena->_fixed)
+         _mulle_allocator_abort( (struct mulle_allocator *) arena, NULL, size);
       _mulle_arena_new_page( arena, size + alignment - 1);
       aligned = _mulle_arena_align_pointer( arena->_current, alignment);
       end     = aligned + size;
    }
+
+   arena->_current = end;
+   arena->_last    = aligned;
+   {
+      size_t   used;
+      size_t   idx;
+
+      idx  = arena->_page_index;
+      used = (size_t) (end - (char *) _mulle__pointerarray_get( &arena->_pages, idx));
+      if( idx < arena->_used_cap && used > arena->_used[ idx])
+         arena->_used[ idx] = used;
+   }
+   return( aligned);
+}
+
+
+/**
+ * Allocate from the arena, returning NULL on failure to fit.
+ *
+ * This is the rejection-friendly counterpart of `_mulle_arena_alloc` and the
+ * natural interface for a fixed-capacity arena: a request that does not fit the
+ * remaining space is an ordinary result, not a fatal error.
+ *
+ * On a growing arena it simply delegates to `_mulle_arena_alloc`, so callers
+ * can use it uniformly.
+ *
+ * @param arena      The arena allocator.
+ * @param size       Number of bytes to allocate (> 0).
+ * @param alignment  Required alignment (power of two, minimum 1).
+ * @return The zeroed block, or NULL if the request is invalid (size 0,
+ *         non-power-of-two alignment, overflow) or a fixed arena is exhausted.
+ */
+MULLE_C_NONNULL_FIRST
+static inline void *
+   _mulle_arena_try_alloc( struct mulle_arena *arena,
+                           size_t size,
+                           unsigned int alignment)
+{
+   char   *aligned;
+   char   *end;
+   char   *page;
+
+   if( ! size || ! alignment || (alignment & (alignment - 1)))
+      return( NULL);
+   if( size > (size_t) PTRDIFF_MAX)
+      return( NULL);
+
+   if( ! arena->_fixed)
+      return( _mulle_arena_alloc( arena, size, alignment));
+
+   // A freeing reset leaves _current == _sentinel == NULL with the page freed.
+   // Reallocate the single page lazily (exclusive access is assumed, as with
+   // every other reset/rewind call).
+   if( ! arena->_current)
+   {
+      page = _mulle_allocator_calloc( arena->_allocator, 1, arena->_capacity);
+      _mulle__pointerarray_add( &arena->_pages, page, arena->_allocator);
+      arena->_current    = page;
+      arena->_sentinel   = page + arena->_capacity;
+      arena->_page_index = _mulle__pointerarray_get_count( &arena->_pages) - 1;
+   }
+
+   aligned = _mulle_arena_align_pointer( arena->_current, alignment);
+   end     = aligned + size;
+
+   if( end > arena->_sentinel)
+      return( NULL);
 
    arena->_current = end;
    arena->_last    = aligned;
@@ -565,6 +715,20 @@ static inline size_t
 }
 
 
+/**
+ * Get the fixed-capacity budget of the arena.
+ *
+ * @param arena  The arena allocator.
+ * @return The usable byte budget of a fixed arena, or 0 for a growing arena.
+ */
+MULLE_C_NONNULL_FIRST
+static inline size_t
+   _mulle_arena_get_capacity( struct mulle_arena *arena)
+{
+   return( arena->_capacity);
+}
+
+
 // --- mulle_allocator vtable implementations ---
 
 //
@@ -611,6 +775,8 @@ static inline void *
 
    if( end > arena->_sentinel || ! arena->_sentinel)
    {
+      if( arena->_fixed)
+         _mulle_allocator_abort( (struct mulle_allocator *) arena, NULL, size);
       _mulle_arena_new_page( arena, total + (MULLE_ARENA_DEFAULT_ALIGNMENT - sizeof( size_t)));
       // offset _current so that + sizeof(size_t) is aligned
       arena->_current = arena->_current + (MULLE_ARENA_DEFAULT_ALIGNMENT - sizeof( size_t));
@@ -738,6 +904,17 @@ static inline void
 
 
 static inline void
+   mulle_arena_init_fixed( struct mulle_arena *arena,
+                           size_t capacity,
+                           struct mulle_allocator *allocator)
+{
+   if( ! arena)
+      return;
+   _mulle_arena_init_fixed( arena, capacity, allocator);
+}
+
+
+static inline void
    mulle_arena_done( struct mulle_arena *arena)
 {
    if( ! arena)
@@ -786,6 +963,17 @@ static inline void *
 
 
 static inline void *
+   mulle_arena_try_alloc( struct mulle_arena *arena,
+                          size_t size,
+                          unsigned int alignment)
+{
+   if( ! arena)
+      return( NULL);
+   return( _mulle_arena_try_alloc( arena, size, alignment));
+}
+
+
+static inline void *
    mulle_arena_calloc( struct mulle_arena *arena,
                        size_t size,
                        unsigned int alignment)
@@ -827,6 +1015,13 @@ static inline size_t
    mulle_arena_get_page_count( struct mulle_arena *arena)
 {
    return( arena ? _mulle_arena_get_page_count( arena) : 0);
+}
+
+
+static inline size_t
+   mulle_arena_get_capacity( struct mulle_arena *arena)
+{
+   return( arena ? _mulle_arena_get_capacity( arena) : 0);
 }
 
 

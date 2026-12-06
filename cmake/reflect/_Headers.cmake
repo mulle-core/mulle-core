@@ -21,6 +21,7 @@ src/mulle-http
 src/mulle-mmap
 src/mulle-multififo
 src/mulle-regex
+src/mulle-slab
 src/mulle-slug
 src/mulle-socket
 src/mulle-spawn
@@ -58,6 +59,7 @@ src/mulle-http/include-private.h
 src/mulle-mmap/include-private.h
 src/mulle-multififo/include-private.h
 src/mulle-regex/include-private.h
+src/mulle-slab/include-private.h
 src/mulle-slug/include-private.h
 src/mulle-socket/include-private.h
 src/mulle-spawn/include-private.h
@@ -85,6 +87,7 @@ src/mulle-mmap/_mulle-mmap-include-private.h
 src/mulle-multififo/_mulle-multififo-include-private.h
 src/mulle-regex/_mulle-regex-include-private.h
 src/mulle-regex/mulle-utf32regex-private.h
+src/mulle-slab/_mulle-slab-include-private.h
 src/mulle-slug/_mulle-slug-include-private.h
 src/mulle-socket/_mulle-socket-include-private.h
 src/mulle-spawn/_mulle-spawn-include-private.h
@@ -214,6 +217,7 @@ src/mulle-multififo/include.h
 src/mulle-rbtree-debug/include.h
 src/mulle-rbtree/include.h
 src/mulle-regex/include.h
+src/mulle-slab/include.h
 src/mulle-slug/include.h
 src/mulle-socket/include.h
 src/mulle-spawn/include.h
@@ -412,6 +416,9 @@ src/mulle-regex/_mulle-regex-provide.h
 src/mulle-regex/_mulle-regex-versioncheck.h
 src/mulle-regex/mulle-utf32regex.h
 src/mulle-regex/version.h
+src/mulle-slab/mulle-slab.h
+src/mulle-slab/_mulle-slab-include.h
+src/mulle-slab/_mulle-slab-provide.h
 src/mulle-slug/mulle-slug.h
 src/mulle-slug/_mulle-slug-include.h
 src/mulle-slug/_mulle-slug-provide.h

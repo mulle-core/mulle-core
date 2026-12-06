@@ -47,6 +47,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -113,9 +114,10 @@ static char   *mulle_spawn_child_append( char *p, char *end, const char *s)
  * to allocate. A local buffer and `write` have no lock to hang on.
  *
  * fd 2 and not the `stderr` stream, because fd 2 is what a child is handed:
- * the stream can have been replaced, and `mulle_spawn_run` promises its caller
- * that stderr is inherited unchanged. The parent learns the errno over its own
- * pipe either way, so this line is for whoever reads the output.
+ * the stream can have been replaced, and `mulle_spawn_open` promises its caller
+ * that an inherited stderr is the parent's own, unchanged. The parent learns the
+ * errno over its own pipe either way, so this line is for whoever reads the
+ * output.
  */
 static void   mulle_spawn_child_explains( const char *what,
                                           const char *subject,
@@ -138,268 +140,6 @@ static void   mulle_spawn_child_explains( const char *what,
 
    written = write( 2, buffer, (size_t) (p - buffer));
    (void) written;
-}
-
-
-int   mulle_spawn_run( char * const *argv,
-                       mulle_relativetime_t timeout,
-                       struct mulle_spawn_result *p)
-{
-   char                  chunk[ MULLE_SPAWN_CHUNK];
-   struct pollfd         pfds[ 2];
-   mulle_relativetime_t  deadline;
-   mulle_relativetime_t  remaining;
-   size_t                capacity;
-   int                   errfds[ 2];
-   int                   fds[ 2];
-   int                   failed;
-   int                   flags;
-   int                   has_deadline;
-   int                   killed;
-   int                   poll_ms;
-   int                   reaped;
-   int                   rval;
-   int                   spawn_errno;
-   int                   status;
-   pid_t                 pid;
-   pid_t                 waited;
-   ssize_t               n;
-
-   if( ! p)
-      return( -1);
-
-   capacity = 0;
-   failed   = 0;
-   killed   = 0;
-   reaped   = 0;
-   status   = 0;
-
-   _mulle_spawn_result_init( p, p->allocator);
-
-   if( ! argv || ! argv[ 0])
-   {
-      p->status = mulle_spawn_failed;
-      return( -1);
-   }
-
-   if( pipe( fds) < 0)
-   {
-      p->status = mulle_spawn_failed;
-      return( -1);
-   }
-
-   /*
-    * A second pipe carries the errno back if exec fails. Its write end is
-    * close-on-exec, so the parent sees EOF the moment the child does start
-    * the program -- and four bytes of errno if it never gets that far. That
-    * is the only way to tell "could not run it" from "it ran and exited 127",
-    * which is the difference between a -1 and a result.
-    */
-   errfds[ 0] = -1;
-   errfds[ 1] = -1;
-   if( pipe( errfds) == 0)
-   {
-      flags = fcntl( errfds[ 1], F_GETFD);
-      (void) fcntl( errfds[ 1], F_SETFD, flags | FD_CLOEXEC);
-   }
-
-   /* a half written line of ours must not end up in the child's capture */
-   fflush( NULL);
-
-   pid = fork();
-   if( pid < 0)
-   {
-      close( fds[ 0]);
-      close( fds[ 1]);
-      if( errfds[ 0] >= 0)
-      {
-         close( errfds[ 0]);
-         close( errfds[ 1]);
-      }
-      p->status = mulle_spawn_failed;
-      return( -1);
-   }
-
-   if( ! pid)
-   {
-      /* stdout becomes the pipe, stdin and stderr stay as they were */
-      close( fds[ 0]);
-      if( fds[ 1] != STDOUT_FILENO)
-      {
-         if( dup2( fds[ 1], STDOUT_FILENO) < 0)
-            _exit( 127);
-         close( fds[ 1]);
-      }
-
-      if( errfds[ 0] >= 0)
-      {
-         close( errfds[ 0]);
-         errfds[ 0] = -1;
-      }
-
-      execvp( argv[ 0], argv);
-
-      spawn_errno = errno;
-      if( errfds[ 1] >= 0)
-      {
-         ssize_t   written;
-
-         /* the parent waits for this to learn *why* exec failed. If the
-          * write fails, the pipe just closes and the parent falls back to
-          * the exit status, so the result is consumed but not used. */
-         written = write( errfds[ 1], &spawn_errno, sizeof( spawn_errno));
-         (void) written;
-      }
-
-      /* and for anyone reading the output by hand, say it out loud */
-      mulle_spawn_child_explains( "cannot run", argv[ 0], spawn_errno);
-      _exit( 127);
-   }
-
-   close( fds[ 1]);
-   if( errfds[ 1] >= 0)
-      close( errfds[ 1]);
-
-   has_deadline = (timeout >= 0.0);
-   deadline     = has_deadline ? mulle_relativetime_now() + timeout : 0.0;
-
-   pfds[ 0].fd     = fds[ 0];
-   pfds[ 0].events = POLLIN;
-   pfds[ 1].fd     = errfds[ 0];
-   pfds[ 1].events = POLLIN;
-
-   for(;;)
-   {
-      poll_ms = -1;
-
-      if( has_deadline)
-      {
-         remaining = deadline - mulle_relativetime_now();
-         if( remaining <= 0.0)
-         {
-            killed = 1;
-            break;
-         }
-         poll_ms = (int) (remaining * 1000.0);
-         if( poll_ms < 1)
-            poll_ms = 1;
-      }
-
-      pfds[ 0].revents = 0;
-      pfds[ 1].revents = 0;
-      rval             = poll( pfds, 2, poll_ms);
-      if( rval < 0)
-      {
-         if( errno == EINTR)
-            continue;
-         break;
-      }
-
-      if( ! rval)
-      {
-         killed = 1;      /* only reachable when there is a deadline */
-         break;
-      }
-
-      if( pfds[ 1].revents)
-      {
-         n = read( pfds[ 1].fd, &spawn_errno, sizeof( spawn_errno));
-         if( n == (ssize_t) sizeof( spawn_errno))
-         {
-            errno  = spawn_errno;
-            failed = 1;
-            break;
-         }
-         /* EOF: the exec happened, and this pipe is done */
-         close( errfds[ 0]);
-         pfds[ 1].fd = -1;
-      }
-
-      if( ! pfds[ 0].revents)
-         continue;
-
-      n = read( fds[ 0], chunk, sizeof( chunk));
-      if( n < 0)
-      {
-         if( errno == EINTR)
-            continue;
-         break;
-      }
-      if( ! n)
-         break;           /* EOF: the child let go of its stdout */
-
-      if( _mulle_spawn_append( p, &capacity, chunk, (size_t) n))
-      {
-         failed = 1;      /* out of memory, stop it rather than buffer on */
-         break;
-      }
-   }
-
-   close( fds[ 0]);
-   if( pfds[ 1].fd >= 0)
-      close( pfds[ 1].fd);
-
-   if( ! killed && ! failed)
-   {
-      for(;;)
-      {
-         waited = waitpid( pid, &status, WNOHANG);
-         if( waited == pid)
-         {
-            reaped = 1;
-            break;
-         }
-         if( waited < 0 && errno != EINTR)
-            break;
-         if( has_deadline && mulle_relativetime_now() >= deadline)
-            break;
-         mulle_spawn_millisleep();
-      }
-   }
-
-   /*
-    * Whatever the child was doing, it is not doing it any more. A child that
-    * did not come back is not an error to report, it is a process to kill.
-    */
-   if( ! reaped)
-   {
-      killed = 1;
-      (void) kill( pid, SIGKILL);
-
-      /* SIGKILL cannot be blocked, so this drains, and leaves no zombie */
-      for(;;)
-      {
-         if( waitpid( pid, &status, 0) >= 0)
-            break;
-         if( errno != EINTR)
-            break;
-      }
-   }
-
-   if( failed)
-   {
-      p->status = mulle_spawn_failed;
-      return( -1);
-   }
-
-   if( killed)
-      p->status = mulle_spawn_terminated;
-   else
-      if( WIFEXITED( status))
-      {
-         p->status    = mulle_spawn_exited;
-         p->exit_code = WEXITSTATUS( status);
-      }
-      else
-         if( WIFSIGNALED( status))
-         {
-            p->status        = mulle_spawn_signalled;
-            p->signal_number = WTERMSIG( status);
-         }
-         else
-            p->status = mulle_spawn_terminated;
-
-   return( 0);
 }
 
 
@@ -584,6 +324,18 @@ int   mulle_spawn_open_with_options( struct mulle_spawn_handle *h,
    if( ! options)
       options = &default_options;
 
+   /*
+    * ConPTY is a Windows mechanism with no POSIX counterpart: here the pty is
+    * the caller's already (open the slave, hand it in as a descriptor, set
+    * `new_session`), so asking for a pseudoconsole to be made is refused
+    * rather than silently ignored -- there is nothing to silently do.
+    */
+   if( options->conpty)
+   {
+      errno = ENOTSUP;
+      return( -1);
+   }
+
    memset( h, 0, sizeof( *h));
    h->in  = -1;
    h->out = -1;
@@ -741,6 +493,31 @@ int   mulle_spawn_open_with_options( struct mulle_spawn_handle *h,
          close( outfds[ 0]);
       if( errfds[ 0] >= 0)
          close( errfds[ 0]);
+
+      /*
+       * A terminal's shell has to lead its own session and have the pty on
+       * its stdin as the controlling terminal, or it has no job control and
+       * the emulator cannot ask it about its foreground process group. The
+       * stdin was just dup2'd to the caller's descriptor (the pty slave), so
+       * that is the tty to claim. A failure here is reported like any other
+       * pre-exec failure.
+       */
+      if( options->new_session)
+      {
+         if( setsid() < 0)
+         {
+            spawn_errno = errno;
+            mulle_spawn_child_explains( "cannot setsid", argv[ 0], spawn_errno);
+            goto child_cannot_run;
+         }
+         if( isatty( STDIN_FILENO) &&
+             ioctl( STDIN_FILENO, TIOCSCTTY, 0) < 0)
+         {
+            spawn_errno = errno;
+            mulle_spawn_child_explains( "cannot TIOCSCTTY", argv[ 0], spawn_errno);
+            goto child_cannot_run;
+         }
+      }
 
       /*
        * `execvp` resolves `argv[ 0]` against the PATH of the *current*

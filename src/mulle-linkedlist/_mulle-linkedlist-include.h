@@ -15,21 +15,6 @@
 #define _mulle_linkedlist_include_h__
 
 // To remove the following dependency (headers and library) completely:
-//   `mulle-sde dependency remove mulle-c11`
-// (Use 565E6B7F-36C7-45DE-BE97-8B2EA49467F0 instead of mulle-c11, if there are duplicate entries)
-//
-// You can tweak the following #include with these commands:
-//    remove #include: `mulle-sde dependency mark mulle-c11 no-header`
-//    rename              : `mulle-sde dependency|library set mulle-c11 include whatever.h`
-//    reorder             : `mulle-sde dependency move mulle-c11 <up|down>`
-//    toggle objc         : `mulle-sde dependency mark mulle-c11 [no-]import`
-//    toggle public       : `mulle-sde dependency mark mulle-c11 [no-]public`
-//    toggle optional     : `mulle-sde dependency mark mulle-c11 [no-]require`
-//    remove for platform : `mulle-sde dependency mark mulle-c11 no-platform-<uname>`
-//        (use `mulle-sourcetree-to-c --unames` to list known values)
-#include <mulle-c11/mulle-c11.h>   // mulle-c11
-
-// To remove the following dependency (headers and library) completely:
 //   `mulle-sde dependency remove mulle-allocator`
 // (Use 74A4D13C-700D-40AD-9C03-836D573181B5 instead of mulle-allocator, if there are duplicate entries)
 //

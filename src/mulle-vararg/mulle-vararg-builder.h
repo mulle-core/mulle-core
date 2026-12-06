@@ -82,19 +82,20 @@ do                                                                \
 while( 0)                                                         \
 
 
+/* Only types that C would promote to int (i.e. those smaller than int) get
+ * an int slot. Everything else keeps its own type, size and alignment. This
+ * mirrors mulle_vararg_next_integer, which also uses the actual type for
+ * anything that does not fit into an int.
+ */
 #define mulle_vararg_sizeof_integer( type)          \
-   ((sizeof( type) <= sizeof( int))                 \
+   ((sizeof( type) < sizeof( int))                  \
    ? sizeof( int)                                   \
-   : ((sizeof( type) <= sizeof( long))              \
-      ? sizeof( long)                               \
-      : sizeof( long long)))
+   : sizeof( type))
 
 #define mulle_vararg_alignof_integer( type)         \
-   ((sizeof( type) <= sizeof( int))                 \
+   ((sizeof( type) < sizeof( int))                  \
    ? alignof( int)                                  \
-   : ((sizeof( type) <= sizeof( long))              \
-      ? alignof( long)                              \
-      : alignof( long long)))
+   : alignof( type))
 
 #define mulle_vararg_sizeof_fp( type)               \
    ((sizeof( type) <= sizeof( double))              \
@@ -145,16 +146,18 @@ while( 0)                                                         \
 #define mulle_vararg_sizeof_double()             mulle_vararg_sizeof_fp( double)
 
 
+/* Only promote to int what C promotes to int (types smaller than int).
+ * Larger types are stored as themselves, which avoids a value changing
+ * signedness/representation on the way in and keeps writer and reader in
+ * agreement. This is also warning free for large constants.
+ */
 #define mulle_vararg_push_integer( ap, type, value)    \
 do                                                     \
 {                                                      \
-   if( sizeof( type) <= sizeof( int))                  \
-      _mulle_vararg_push( ap, int, (value));           \
+   if( sizeof( type) < sizeof( int))                   \
+      _mulle_vararg_push( ap, int, (int) (value));     \
    else                                                \
-      if( sizeof( type) <= sizeof( long))              \
-         _mulle_vararg_push( ap, long, (value));       \
-      else                                             \
-         _mulle_vararg_push( ap, long long, (value));  \
+      _mulle_vararg_push( ap, type, (value));          \
 }                                                      \
 while( 0)
 

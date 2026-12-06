@@ -62,14 +62,13 @@ static inline void   _mulle_pointerfifo_init( struct mulle_pointerfifo *p,
                                               struct mulle_allocator *allocator)
 {
    assert( size >= 2);
-   assert( (size_t) size <= (size_t) -1 / sizeof( mulle_atomic_pointer_t));
 
    p->write     = 0;
    p->read      = 0;
    p->size      = size;
    _mulle_atomic_pointer_nonatomic_write( &p->n, 0);
    p->allocator = allocator;
-   p->storage   = mulle_allocator_malloc( allocator, size * sizeof( mulle_atomic_pointer_t));
+   p->storage   = mulle_allocator_allocarray( allocator, size, sizeof( mulle_atomic_pointer_t));
 }
 
 static inline void   mulle_pointerfifo_init( struct mulle_pointerfifo *p,

@@ -70,6 +70,7 @@ CONSTITUENTS=(
    mulle-rbtree
    mulle-rbtree-debug
    mulle-regex
+   mulle-slab
    mulle-slug
    mulle-socket
    mulle-spawn

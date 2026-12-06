@@ -45,6 +45,34 @@
 #include <string.h>
 #include <wchar.h>
 
+/*
+ * ConPTY (Windows 10 1809) is not in every SDK this library is built against --
+ * the mingw headers used for the cross build here predate it, and _WIN32_WINNT
+ * may be set low elsewhere. The feature is resolved from `kernel32` at runtime
+ * anyway (so an older system is a refusal and not a load failure), which means
+ * the compiler only needs the *names*. So they are supplied here when the SDK
+ * does not, rather than forcing a minimum SDK on every caller.
+ *
+ * The function pointers used to call them are declared in the launch code; here
+ * only the types and constants are filled in. Nothing is linked: every one of
+ * these is reached through GetProcAddress.
+ */
+#if ! defined( HPCON)
+typedef HANDLE   HPCON;
+#endif
+#if ! defined( PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE)
+/*
+ * ProcThreadAttributePseudoConsole is 22; the attribute value is it OR'd with
+ * PROC_THREAD_ATTRIBUTE_INPUT (0x00020000), giving 0x00020016. The number is
+ * what the kernel matches on -- an earlier 0x0002000B here was attribute 11 and
+ * was rejected as "Unhandled attribute", which is how this was found.
+ */
+# define PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE   ((DWORD) 0x00020016)
+#endif
+#if ! defined( EXTENDED_STARTUPINFO_PRESENT)
+# define EXTENDED_STARTUPINFO_PRESENT          ((DWORD) 0x00080000)
+#endif
+
 
 #define MULLE_SPAWN_CHUNK   4096
 
@@ -251,38 +279,6 @@ static HANDLE   mulle_spawn_inheritable_handle( DWORD std, int *did_duplicate)
 
 
 /*
- * Undo the one thing the platform adds behind the child's back. A Windows CRT
- * writes a text mode stream with \r\n for every \n the program wrote, and that
- * is what arrives down the pipe. Removing the \r of a \r\n pair is exactly the
- * inverse of that translation and nothing else: a lone \r is left alone, and a
- * program that deliberately wrote \r\n gets its \r\n back rather than \r\r\n.
- *
- * Without it the same child reads differently on Windows than on POSIX, and
- * every caller would have to know which platform it is on -- the one thing a
- * portable spawn must not ask.
- */
-static void   mulle_spawn_undouble_newlines( char *bytes, size_t *length)
-{
-   size_t   i;
-   size_t   n;
-   size_t   out;
-
-   n   = *length;
-   out = 0;
-
-   for( i = 0; i < n; i++)
-   {
-      if( bytes[ i] == '\r' && i + 1 < n && bytes[ i + 1] == '\n')
-         continue;
-      bytes[ out++] = bytes[ i];
-   }
-
-   bytes[ out] = 0;
-   *length     = out;
-}
-
-
-/*
  * The command line CreateProcessW wants, and the application name beside it.
  * They are two allocations rather than one because the caller frees them at
  * different moments: the application name has to outlive the call, the command
@@ -466,211 +462,6 @@ static wchar_t   *mulle_spawn_environment_block( struct mulle_allocator *allocat
 }
 
 
-int   mulle_spawn_run( char * const *argv,
-                       mulle_relativetime_t timeout,
-                       struct mulle_spawn_result *p)
-{
-   char                        chunk[ MULLE_SPAWN_CHUNK];
-   struct mulle_spawn_command  command;
-   PROCESS_INFORMATION         pi = { 0 };
-   SECURITY_ATTRIBUTES         sa = { 0 };
-   STARTUPINFOW                si = { 0 };
-   mulle_relativetime_t        deadline;
-   size_t                      capacity;
-   DWORD                       available;
-   DWORD                       exit_code;
-   DWORD                       nread;
-   HANDLE                      hErr;
-   HANDLE                      hIn;
-   HANDLE                      hRead;
-   HANDLE                      hWrite;
-   int                         failed;
-   int                         has_deadline;
-   int                         killed;
-   int                         own_err;
-   int                         own_in;
-   int                         reaped;
-   int                         rval;
-
-   if( ! p)
-      return( -1);
-
-   command.application = NULL;
-   command.commandline = NULL;
-
-   hErr   = INVALID_HANDLE_VALUE;
-   hIn    = INVALID_HANDLE_VALUE;
-   hRead  = INVALID_HANDLE_VALUE;
-   hWrite = INVALID_HANDLE_VALUE;
-
-   capacity = 0;
-   failed   = 0;
-   killed   = 0;
-   own_err  = 0;
-   own_in   = 0;
-   reaped   = 0;
-   rval     = -1;
-
-   _mulle_spawn_result_init( p, p->allocator);
-
-   if( ! argv || ! argv[ 0])
-   {
-      p->status = mulle_spawn_failed;
-      return( -1);
-   }
-
-   if( mulle_spawn_command_init( &command, argv, p->allocator))
-      goto fail;
-
-   sa.nLength              = sizeof( sa);
-   sa.lpSecurityDescriptor = NULL;
-   sa.bInheritHandle       = TRUE;
-
-   if( ! CreatePipe( &hRead, &hWrite, &sa, 0))
-      goto fail;
-
-   /* only the write end is meant for the child */
-   (void) SetHandleInformation( hRead, HANDLE_FLAG_INHERIT, 0);
-
-   hIn  = mulle_spawn_inheritable_handle( STD_INPUT_HANDLE, &own_in);
-   hErr = mulle_spawn_inheritable_handle( STD_ERROR_HANDLE, &own_err);
-
-   si.cb         = sizeof( si);
-   si.dwFlags    = STARTF_USESTDHANDLES;
-   si.hStdInput  = hIn;
-   si.hStdOutput = hWrite;
-   si.hStdError  = hErr;
-
-   if( ! CreateProcessW( mulle_spawn_is_bare_name( command.application)
-                            ? NULL
-                            : command.application,
-                         command.commandline,
-                         NULL, NULL, TRUE,
-                         CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
-      goto fail;
-
-   CloseHandle( hWrite);
-   hWrite = INVALID_HANDLE_VALUE;
-
-   deadline     = 0.0;
-   has_deadline = (timeout >= 0.0);
-   if( has_deadline)
-      deadline = mulle_relativetime_now() + timeout;
-
-   for(;;)
-   {
-      /*
-       * An anonymous pipe offers no way to wait for data with a deadline, so
-       * ask how much is there and read only that. Once the child is gone and
-       * the pipe is drained this reports a broken pipe, which is the EOF.
-       */
-      if( ! PeekNamedPipe( hRead, NULL, 0, NULL, &available, NULL))
-         break;
-
-      if( available)
-      {
-         if( ! ReadFile( hRead, chunk, sizeof( chunk), &nread, NULL))
-            break;
-         if( ! nread)
-            break;
-
-         if( _mulle_spawn_append( p, &capacity, chunk, (size_t) nread))
-         {
-            failed = 1;
-            break;
-         }
-         continue;
-      }
-
-      if( has_deadline && mulle_relativetime_now() >= deadline)
-      {
-         killed = 1;
-         break;
-      }
-      Sleep( 1);
-   }
-
-   CloseHandle( hRead);
-   hRead = INVALID_HANDLE_VALUE;
-
-   if( ! killed && ! failed)
-   {
-      for(;;)
-      {
-         if( WaitForSingleObject( pi.hProcess, 0) == WAIT_OBJECT_0)
-         {
-            reaped = 1;
-            break;
-         }
-         if( has_deadline && mulle_relativetime_now() >= deadline)
-            break;
-         Sleep( 1);
-      }
-   }
-
-   /*
-    * Whatever the child was doing, it is not doing it any more. TerminateProcess
-    * is unconditional, which is exactly the property a deadline needs.
-    */
-   if( ! reaped)
-   {
-      killed = 1;
-      (void) TerminateProcess( pi.hProcess, 1);
-      (void) WaitForSingleObject( pi.hProcess, INFINITE);
-   }
-
-   /* the capture is complete, so what the child wrote can be recovered */
-   if( p->output)
-      mulle_spawn_undouble_newlines( p->output, &p->length);
-
-   if( failed)
-   {
-      p->status = mulle_spawn_failed;
-      goto done;
-   }
-
-   /*
-    * A child was created, so from here on its fate *is* the result: -1 is only
-    * for "nothing was run at all". A termination by deadline included, which is
-    * what the POSIX backend reads too.
-    */
-   if( killed)
-      p->status = mulle_spawn_terminated;
-   else
-   {
-      exit_code = 0;
-      (void) GetExitCodeProcess( pi.hProcess, &exit_code);
-
-      p->status    = mulle_spawn_exited;
-      p->exit_code = (int) exit_code;
-   }
-
-   rval = 0;
-
-done:
-   if( hRead != INVALID_HANDLE_VALUE)
-      CloseHandle( hRead);
-   if( hWrite != INVALID_HANDLE_VALUE)
-      CloseHandle( hWrite);
-   if( own_in && hIn != INVALID_HANDLE_VALUE)
-      CloseHandle( hIn);
-   if( own_err && hErr != INVALID_HANDLE_VALUE)
-      CloseHandle( hErr);
-
-   if( pi.hThread)
-      CloseHandle( pi.hThread);
-   if( pi.hProcess)
-      CloseHandle( pi.hProcess);
-
-   mulle_spawn_command_done( &command);
-
-   return( rval);
-
-fail:
-   p->status = mulle_spawn_failed;
-   goto done;
-}
-
 
 int   mulle_spawn_get_executable_path( char *buf, size_t length)
 {
@@ -719,6 +510,18 @@ struct mulle_spawn_platform
 
    /* created with CREATE_NEW_PROCESS_GROUP, which is what interrupt needs */
    int      own_group;
+
+   /*
+    * The pseudoconsole, when `options.conpty` asked for one. `conpty` is the
+    * HPCON; the two pipes are the child's side of the io channel and are held
+    * only until the process is created (ConPTY takes its own copies then). The
+    * handle's `in` and `out` are the *master* end of that same channel. It is
+    * captured as a `void *` because HPCON is `HANDLE` and this struct predates
+    * it -- a cast at each use keeps the type honest without a typedef war.
+    */
+   void     *conpty;
+   HANDLE   conpty_in;
+   HANDLE   conpty_out;
 
    /*
     * Somebody asked for this child to end (`terminate` or `close`), which the
@@ -837,12 +640,308 @@ static void   mulle_spawn_record_fate( DWORD exit_code,
 }
 
 
+/*
+ * ConPTY, resolved lazily and by name.
+ *
+ * `CreatePseudoConsole` and friends live in `kernel32` but only from Windows 10
+ * 1809 on. Linking against them directly would make the whole library refuse to
+ * load on anything older -- which is a worse failure than the feature being
+ * unavailable -- so they are looked up the first time somebody asks, exactly as
+ * `NtSuspendProcess` is below. The first failure is cached: a system that does
+ * not have ConPTY does not grow it later in the same process.
+ */
+typedef HRESULT (WINAPI *MulleSpawnCreatePseudoConsole)( COORD, HANDLE, HANDLE,
+                                                         DWORD, HPCON *);
+typedef VOID (WINAPI *MulleSpawnClosePseudoConsole)( HPCON);
+typedef HRESULT (WINAPI *MulleSpawnResizePseudoConsole)( HPCON, COORD);
+
+
+static int   mulle_spawn_conpty_resolve( MulleSpawnCreatePseudoConsole *p_create,
+                                         MulleSpawnClosePseudoConsole *p_close,
+                                         MulleSpawnResizePseudoConsole *p_resize)
+{
+   HMODULE   kernel32;
+
+   kernel32 = GetModuleHandleW( L"kernel32.dll");
+   if( ! kernel32)
+      return( -1);
+
+   *p_create = (MulleSpawnCreatePseudoConsole) (void *)
+               GetProcAddress( kernel32, "CreatePseudoConsole");
+   *p_close  = (MulleSpawnClosePseudoConsole) (void *)
+               GetProcAddress( kernel32, "ClosePseudoConsole");
+   *p_resize = (MulleSpawnResizePseudoConsole) (void *)
+               GetProcAddress( kernel32, "ResizePseudoConsole");
+
+   if( ! *p_create || ! *p_close || ! *p_resize)
+   {
+      *p_create = NULL;
+      *p_close  = NULL;
+      *p_resize = NULL;
+      return( -1);
+   }
+   return( 0);
+}
+
+
+/*
+ * Starts `argv` on a pseudoconsole the library makes, and hands back its master
+ * side. This is the Windows half of the terminal story -- the child runs on a
+ * console that only exists as two pipes here, which is exactly what a terminal
+ * emulator wants: bytes in, bytes out, and a program that believes it is on a
+ * terminal in between.
+ *
+ * The shape is forced by ConPTY itself. `CreatePseudoConsole` takes the
+ * child's side of the io pipes and, once the process is created with the
+ * `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE` attribute, keeps its own copies -- so
+ * the child's ends are closed here right after `CreateProcessW`. The parent is
+ * left with the other ends of the same two pipes, which are read and written as
+ * one channel: `h->in` and `h->out` are the same descriptor, opened read/write
+ * on the write end (ConPTY multiplexes both directions over this pair), and
+ * `h->err` is -1 because the terminal carries stderr with stdout.
+ *
+ * The standard STARTUPINFO handles are left alone: a ConPTY child gets its
+ * stdio from the console it was given, not from STARTF_USESTDHANDLES.
+ */
+static int   mulle_spawn_open_conpty( struct mulle_spawn_handle *h,
+                                      char * const *argv,
+                                      struct mulle_spawn_options const *options)
+{
+   struct mulle_spawn_command        command;
+   struct mulle_spawn_platform       *platform;
+   MulleSpawnCreatePseudoConsole     create;
+   MulleSpawnClosePseudoConsole      close_console;
+   MulleSpawnResizePseudoConsole     resize;
+   PROCESS_INFORMATION               pi = { 0 };
+   STARTUPINFOEXW                    si = { 0 };
+   COORD                             size;
+   wchar_t                           *directory   = NULL;
+   wchar_t                           *environment = NULL;
+   HANDLE                            in_read     = INVALID_HANDLE_VALUE;
+   HANDLE                            in_write    = INVALID_HANDLE_VALUE;
+   HANDLE                            out_read    = INVALID_HANDLE_VALUE;
+   HANDLE                            out_write   = INVALID_HANDLE_VALUE;
+   HPCON                             hpc        = NULL;
+   DWORD                             creation_flags;
+   SIZE_T                            attribute_size;
+   int                               rval;
+
+   MULLE_C_ASSERT( sizeof( struct mulle_spawn_platform) <= sizeof( h->platform));
+
+   if( mulle_spawn_conpty_resolve( &create, &close_console, &resize))
+   {
+      errno = ENOTSUP;
+      return( -1);
+   }
+
+   memset( h, 0, sizeof( *h));
+   h->in  = -1;
+   h->out = -1;
+   h->err = -1;
+
+   platform              = MULLE_SPAWN_PROCESS( h);
+   platform->process     = NULL;
+   platform->thread      = NULL;
+   platform->reaped      = 0;
+   platform->own_group   = 0;
+   platform->terminated  = 0;
+   platform->conpty      = NULL;
+   platform->conpty_in   = INVALID_HANDLE_VALUE;
+   platform->conpty_out  = INVALID_HANDLE_VALUE;
+
+   command.application = NULL;
+   command.commandline = NULL;
+
+   rval = -1;
+
+   /*
+    * The failure mode this call reports is "no pseudoconsole was made", whatever
+    * the step that failed -- the pipes, the console, the process. `CreatePipe`
+    * and `CreateProcessW` leave `errno` alone, and a caller testing for ENOTSUP
+    * would otherwise read a stale value, so it is set once here and the specific
+    * paths only override it where they have something better to say.
+    */
+   errno = ENOTSUP;
+
+   /*
+    * Two pipes, not one: the console reads the child's input from one end and
+    * writes its output to another. The ends handed to `CreatePseudoConsole` are
+    * the console's (in_read, out_write); the ends this process keeps are the
+    * other two -- in_write to type into the terminal, out_read to watch it. A
+    * pseudoconsole is bidirectional in effect but not in mechanism, so the
+    * master is two descriptors and not one.
+    */
+   if( ! CreatePipe( &in_read, &in_write, NULL, 0))
+      goto done;
+   if( ! CreatePipe( &out_read, &out_write, NULL, 0))
+      goto done;
+
+   if( mulle_spawn_command_init( &command, argv, NULL))
+      goto done;
+
+   size.X = (options->conpty_columns > 0) ? (SHORT) options->conpty_columns : 80;
+   size.Y = (options->conpty_rows > 0) ? (SHORT) options->conpty_rows : 24;
+
+   if( FAILED( create( size, in_read, out_write, 0, &hpc)))
+   {
+      errno = ENOTSUP;
+      goto done;
+   }
+
+   if( options->env)
+   {
+      environment = mulle_spawn_environment_block( NULL, options->env);
+      if( ! environment)
+         goto done;
+   }
+
+   if( options->directory)
+   {
+      directory = mulle_spawn_utf8_to_utf16( NULL, options->directory);
+      if( ! directory)
+         goto done;
+   }
+
+   /*
+    * The pseudoconsole attribute is what makes the child a terminal child. Only
+    * the attribute list is different from the ordinary launch; everything else
+    * -- the environment block, the directory, the flags -- is the same.
+    *
+    * The list is two calls: the first, with no list, only reports how much room
+    * it needs; the second fills it. That is the documented dance and the only
+    * way to size it on a system whose heap layout we do not know.
+    */
+   si.StartupInfo.cb = sizeof( si);
+
+   attribute_size = 0;
+   (void) InitializeProcThreadAttributeList( NULL, 1, 0, &attribute_size);
+   if( ! attribute_size)
+      goto done;
+
+   si.lpAttributeList = HeapAlloc( GetProcessHeap(), 0, attribute_size);
+   if( ! si.lpAttributeList)
+      goto done;
+
+   if( ! InitializeProcThreadAttributeList( si.lpAttributeList, 1, 0,
+                                            &attribute_size))
+      goto done;
+
+   if( ! UpdateProcThreadAttribute( si.lpAttributeList, 0,
+                                    PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+                                    hpc, sizeof( hpc), NULL, NULL))
+      goto done;
+
+   creation_flags = EXTENDED_STARTUPINFO_PRESENT;
+   if( options->new_process_group)
+      creation_flags |= CREATE_NEW_PROCESS_GROUP;
+   if( environment)
+      creation_flags |= CREATE_UNICODE_ENVIRONMENT;
+
+   if( ! CreateProcessW( mulle_spawn_is_bare_name( command.application)
+                            ? NULL
+                            : command.application,
+                         command.commandline,
+                         NULL, NULL, TRUE,
+                         creation_flags, (LPVOID) environment, directory,
+                         &si.StartupInfo, &pi))
+      goto done;
+
+   /*
+    * The console holds its own copies of the ends it was given now, so these
+    * can go -- and must, or the caller's `out_read` would never see EOF when
+    * the child exits. What is left are the host's ends: in_write and out_read.
+    */
+   CloseHandle( in_read);
+   in_read  = INVALID_HANDLE_VALUE;
+   CloseHandle( out_write);
+   out_write = INVALID_HANDLE_VALUE;
+
+   platform = MULLE_SPAWN_PROCESS( h);
+   platform->process    = pi.hProcess;
+   platform->thread     = pi.hThread;
+   platform->own_group  = options->new_process_group ? 1 : 0;
+   platform->conpty     = hpc;
+   platform->conpty_in  = INVALID_HANDLE_VALUE;
+   platform->conpty_out = INVALID_HANDLE_VALUE;
+   pi.hProcess          = NULL;
+   pi.hThread           = NULL;
+   hpc                  = NULL;
+
+   /*
+    * What the caller holds: write into the terminal on `in`, read from it on
+    * `out`. They are two different descriptors because a pseudoconsole is two
+    * pipes underneath, even though a terminal looks like one channel. `err` is
+    * -1: the terminal carries stderr with stdout, there is no third stream.
+    */
+   platform->conpty_in = in_write;
+   in_write            = INVALID_HANDLE_VALUE;
+   h->in = mulle_spawn_take_fd( &platform->conpty_in, _O_WRONLY | _O_BINARY | _O_NOINHERIT);
+   if( h->in < 0)
+      goto done;
+
+   platform->conpty_out = out_read;
+   out_read             = INVALID_HANDLE_VALUE;
+   h->out = mulle_spawn_take_fd( &platform->conpty_out, _O_RDONLY | _O_BINARY | _O_NOINHERIT);
+   if( h->out < 0)
+      goto done;
+
+   h->err    = -1;
+   h->pid    = (unsigned long) GetProcessId( platform->process);
+   h->opened = 1;
+   rval      = 0;
+
+done:
+   if( si.lpAttributeList)
+   {
+      DeleteProcThreadAttributeList( si.lpAttributeList);
+      HeapFree( GetProcessHeap(), 0, si.lpAttributeList);
+   }
+
+   if( in_read != INVALID_HANDLE_VALUE)
+      CloseHandle( in_read);
+   if( in_write != INVALID_HANDLE_VALUE)
+      CloseHandle( in_write);
+   if( out_read != INVALID_HANDLE_VALUE)
+      CloseHandle( out_read);
+   if( out_write != INVALID_HANDLE_VALUE)
+      CloseHandle( out_write);
+
+   if( hpc)
+      close_console( hpc);
+
+   if( directory)
+      mulle_allocator_free( NULL, directory);
+   if( environment)
+      mulle_allocator_free( NULL, environment);
+
+   mulle_spawn_command_done( &command);
+
+   if( rval)
+   {
+      if( platform->thread)
+         CloseHandle( platform->thread);
+      if( platform->process)
+         CloseHandle( platform->process);
+      if( h->in >= 0)
+         _close( h->in);
+      if( h->out >= 0)
+         _close( h->out);
+      h->in  = -1;
+      h->out = -1;
+      h->err = -1;
+      h->pid = 0;
+   }
+   return( rval);
+}
+
+
 int   mulle_spawn_open_with_options( struct mulle_spawn_handle *h,
                                      char * const *argv,
                                      struct mulle_spawn_options const *options)
 {
    /* a zeroed one is the default: inherited environment, inherited streams */
    static struct mulle_spawn_options const   default_options;
+
 
    struct mulle_spawn_command    command;
    struct mulle_spawn_platform   *platform;
@@ -871,6 +970,14 @@ int   mulle_spawn_open_with_options( struct mulle_spawn_handle *h,
 
    if( ! options)
       options = &default_options;
+
+   /*
+    * A pseudoconsole is a different launch altogether -- the child's stdio is
+    * the console, not the pipe and descriptor plumbing below -- so it is its
+    * own function rather than a branch in this one.
+    */
+   if( options->conpty)
+      return( mulle_spawn_open_conpty( h, argv, options));
 
    memset( h, 0, sizeof( *h));
    h->in  = -1;
@@ -1287,6 +1394,30 @@ int   mulle_spawn_interrupt( struct mulle_spawn_handle *h)
 }
 
 
+/*
+ * Releases the pseudoconsole, if this handle has one. `ClosePseudoConsole`
+ * tears down the console and, because ConPTY holds the child's ends of the io
+ * pipe, that is what makes the caller's read see EOF -- so it has to happen
+ * before the master descriptor is closed, not after. Resolved by name for the
+ * same reason the launch is: the symbol may not exist on this system, and a
+ * handle only has a `conpty` on a system where it did.
+ */
+static void   mulle_spawn_release_conpty( struct mulle_spawn_platform *platform)
+{
+   MulleSpawnCreatePseudoConsole   create;
+   MulleSpawnClosePseudoConsole    close_console;
+   MulleSpawnResizePseudoConsole   resize;
+
+   if( ! platform->conpty)
+      return;
+
+   if( ! mulle_spawn_conpty_resolve( &create, &close_console, &resize))
+      close_console( (HPCON) platform->conpty);
+
+   platform->conpty = NULL;
+}
+
+
 int   mulle_spawn_close( struct mulle_spawn_handle *h,
                          struct mulle_spawn_result *p)
 {
@@ -1333,11 +1464,14 @@ int   mulle_spawn_close( struct mulle_spawn_handle *h,
          CloseHandle( platform->thread);
       if( platform->process)
          CloseHandle( platform->process);
+
+      /* before the master descriptor goes, or the caller's read never sees EOF */
+      mulle_spawn_release_conpty( platform);
    }
 
    if( h->in >= 0)
       _close( h->in);
-   if( h->out >= 0)
+   if( h->out >= 0 && h->out != h->in)
       _close( h->out);
    if( h->err >= 0)
       _close( h->err);
@@ -1371,11 +1505,19 @@ int   mulle_spawn_detach( struct mulle_spawn_handle *h)
          CloseHandle( platform->thread);
       if( platform->process)
          CloseHandle( platform->process);
+
+      /*
+       * A detached pseudoconsole is torn down with the rest: its master is not
+       * the caller's to keep, and leaving the console alive would keep the
+       * child attached to a terminal nobody holds. The child runs on regardless,
+       * which is what detach promises.
+       */
+      mulle_spawn_release_conpty( platform);
    }
 
    if( h->in >= 0)
       _close( h->in);
-   if( h->out >= 0)
+   if( h->out >= 0 && h->out != h->in)
       _close( h->out);
    if( h->err >= 0)
       _close( h->err);

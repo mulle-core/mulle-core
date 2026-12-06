@@ -46,60 +46,6 @@ uint32_t   mulle_spawn_get_version( void)
 
 
 /*
- * Shared by both platform backends, which is why it lives here and not in one
- * of them: a helper in a platform file is a helper the other platform does not
- * have.
- *
- * `capacity` is the size of the `output` allocation and is carried by the
- * caller, because it is not part of the result. It doubles, so a capture of n
- * bytes costs O( n) copies and not O( n^2).
- */
-int   _mulle_spawn_append( struct mulle_spawn_result *p,
-                           size_t *capacity,
-                           char *bytes,
-                           size_t length)
-{
-   char     *q;
-   size_t   size;
-
-   if( p->length + length + 1 > *capacity)
-   {
-      size = *capacity ? *capacity : (p->length + length + 1);
-      while( size < p->length + length + 1)
-         size *= 2;
-
-      q = mulle_allocator_realloc( p->allocator, p->output, size);
-      if( ! q)
-         return( -1);
-
-      p->output = q;
-      *capacity = size;
-   }
-
-   memcpy( p->output + p->length, bytes, length);
-   p->length            += length;
-   p->output[ p->length] = 0;
-   return( 0);
-}
-
-
-void   mulle_spawn_result_done( struct mulle_spawn_result *p)
-{
-   struct mulle_allocator   *allocator;
-
-   if( ! p)
-      return;
-
-   if( p->output)
-   {
-      allocator = p->allocator;
-      mulle_allocator_free( allocator, p->output);
-   }
-   _mulle_spawn_result_init( p, p->allocator);
-}
-
-
-/*
  * The one entry point that has no platform in it, which is why it is here
  * rather than in both backends: `open` is the shape its callers already use --
  * a mode per stream -- expressed in terms of the call that can be told more.
