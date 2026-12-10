@@ -40,7 +40,7 @@
 //
 // community version is always even
 //
-#define MULLE__VARARG_VERSION  ((1UL << 20) | (2 << 8) | 3)
+#define MULLE__VARARG_VERSION  ((1UL << 20) | (2 << 8) | 4)
 
 
 /*

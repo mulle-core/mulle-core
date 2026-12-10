@@ -1,6 +1,11 @@
 ## 0.11.0
 
 
+* ``mulle_set_union`` / ``mulle_set_intersect`` (and the ``mulle__set_*`` forms) now tolerate a `NULL` `a` and/or `b` operand, treating it as the empty set (`dst` must still be non-`NULL`)
+* ``mulle_vararg`` integer promotion is narrowed: only types smaller than `int` are widened to an `int`-sized slot, while `int`-sized and larger values keep their own type, size and alignment (keeping writer and reader in agreement)
+* `mulle-thread` reference docs reworked: corrected ``MULLE_THREAD_ONCE_INIT`/once-lifecycle` guidance, atomic ordering rules, mutex/cond/TSS semantics, and Windows/TSan notes
+
+
 * mulle-slab: a new concurrent, lock-free bump allocator usable as a `struct `mulle_allocator`,` with a fixed-capacity mode
 * mulle-allocator: non-aborting ``mulle_allocator_try_*`` / ``mulle_try_*`` functions that return `NULL` instead of invoking the `fail` handler
 * mulle-arena: fixed-capacity mode `(`mulle_arena_init_fixed`,` ``mulle_arena_try_alloc`,` ``mulle_arena_get_capacity`)`

@@ -7,7 +7,7 @@
 
 #if defined( MULLE__ALLOCATOR_VERSION)
 # ifndef MULLE__ALLOCATOR_VERSION_MIN
-#  define MULLE__ALLOCATOR_VERSION_MIN  ((9UL << 20) | (0 << 8) | 0)
+#  define MULLE__ALLOCATOR_VERSION_MIN  ((9UL << 20) | (1 << 8) | 0)
 # endif
 # ifndef MULLE__ALLOCATOR_VERSION_MAX
 #  define MULLE__ALLOCATOR_VERSION_MAX  ((10UL << 20) | (0 << 8) | 0)
@@ -23,27 +23,9 @@
 #  endif
 # endif
 #endif
-#if defined( MULLE__C11_VERSION)
-# ifndef MULLE__C11_VERSION_MIN
-#  define MULLE__C11_VERSION_MIN  ((4UL << 20) | (9 << 8) | 1)
-# endif
-# ifndef MULLE__C11_VERSION_MAX
-#  define MULLE__C11_VERSION_MAX  ((5UL << 20) | (0 << 8) | 0)
-# endif
-# if MULLE__C11_VERSION < MULLE__C11_VERSION_MIN || MULLE__C11_VERSION >= MULLE__C11_VERSION_MAX
-#  pragma message("MULLE__C11_VERSION     is " MULLE_C_STRINGIFY_MACRO( MULLE__C11_VERSION))
-#  pragma message("MULLE__C11_VERSION_MIN is " MULLE_C_STRINGIFY_MACRO( MULLE__C11_VERSION_MIN))
-#  pragma message("MULLE__C11_VERSION_MAX is " MULLE_C_STRINGIFY_MACRO( MULLE__C11_VERSION_MAX))
-#  if MULLE__C11_VERSION < MULLE__C11_VERSION_MIN
-#   error "mulle-c11 is too old"
-#  else
-#   error "mulle-c11 is too new"
-#  endif
-# endif
-#endif
 #if defined( MULLE__THREAD_VERSION)
 # ifndef MULLE__THREAD_VERSION_MIN
-#  define MULLE__THREAD_VERSION_MIN  ((4UL << 20) | (11 << 8) | 0)
+#  define MULLE__THREAD_VERSION_MIN  ((4UL << 20) | (11 << 8) | 1)
 # endif
 # ifndef MULLE__THREAD_VERSION_MAX
 #  define MULLE__THREAD_VERSION_MAX  ((5UL << 20) | (0 << 8) | 0)

@@ -63,7 +63,7 @@ mulle-vararg is an alternative to standard `<stdarg.h>` for handling variable ar
   - `args`: `mulle_vararg_list` iterator.
   - `type`: C integer type to extract (int, char, long, etc.).
 - **Returns:** Value converted to specified type.
-- **Behavior:** Handles integer promotion (small types read from an `int`-sized slot).
+- **Behavior:** Handles integer promotion: only types smaller than `int` are read from an `int`-sized slot; `int`-sized and larger types are read as their own type.
 
 #### Floating-Point Argument Access
 
@@ -127,14 +127,14 @@ The builder constructs a vararg buffer manually (no compiler support needed) and
 
 - **Purpose:** Number of `mulle_vararg_builderbuffer_t` elements needed to hold `n` bytes.
 
-**Sizing macros:** `mulle_vararg_sizeof_integer(type)`, `mulle_vararg_sizeof_fp(type)`, `mulle_vararg_sizeof_pointer(type)`, `mulle_vararg_sizeof_functionpointer(type)`, `mulle_vararg_sizeof_struct(type)` and matching `mulle_vararg_alignof_*` macros compute the promoted slot size/alignment of an argument. Convenience forms exist: `mulle_vararg_sizeof_int()`, `mulle_vararg_sizeof_long()`, `mulle_vararg_sizeof_float()` (returns `sizeof(double)`), `mulle_vararg_sizeof_double()`, etc.
+**Sizing macros:** `mulle_vararg_sizeof_integer(type)`, `mulle_vararg_sizeof_fp(type)`, `mulle_vararg_sizeof_pointer(type)`, `mulle_vararg_sizeof_functionpointer(type)`, `mulle_vararg_sizeof_struct(type)` and matching `mulle_vararg_alignof_*` macros compute the promoted slot size/alignment of an argument. For integers, `mulle_vararg_sizeof_integer`/`mulle_vararg_alignof_integer` promote only types smaller than `int` to an `int` slot; `int`-sized and larger types keep their own size and alignment (mirroring `mulle_vararg_next_integer`). Convenience forms exist: `mulle_vararg_sizeof_int()`, `mulle_vararg_sizeof_long()`, `mulle_vararg_sizeof_float()` (returns `sizeof(double)`), `mulle_vararg_sizeof_double()`, etc.
 
 #### Push Macros
 
 **`mulle_vararg_push_integer(ap, type, value)`**
 
 - **Purpose:** Push an integer argument.
-- **Behavior:** Respects promotion (small types stored in an `int`-sized slot).
+- **Behavior:** Respects promotion: only types smaller than `int` are stored in an `int`-sized slot; `int`-sized and larger types keep their own type, size and alignment (avoiding a change of signedness/representation and keeping writer and reader in agreement).
 
 **`mulle_vararg_push_fp(ap, type, value)`**
 

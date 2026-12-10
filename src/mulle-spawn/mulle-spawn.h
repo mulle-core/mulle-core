@@ -41,7 +41,7 @@
 #include <stdint.h>
 
 
-#define MULLE__SPAWN_VERSION  ((1UL << 20) | (0 << 8) | 0)
+#define MULLE__SPAWN_VERSION  ((2UL << 20) | (0 << 8) | 0)
 
 
 static inline unsigned int   mulle_spawn_get_version_major( void)

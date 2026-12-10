@@ -262,7 +262,6 @@ src/mulle-c11/mulle-c11.h
 src/mulle-c11/mulle-c11-integer.h
 src/mulle-c11/mulle-c11-rotate.h
 src/mulle-c11/mulle-c11-swap.h
-src/mulle-c11/_mulle-c11-versioncheck.h
 src/mulle-c11/mulle-c23-eval.h
 src/mulle-c11/mulle-c23-feature.h
 src/mulle-concurrent/mulle-concurrent.h
@@ -455,7 +454,6 @@ src/mulle-thread/mulle-thread.h
 src/mulle-thread/_mulle-thread-include.h
 src/mulle-thread/_mulle-thread-provide.h
 src/mulle-thread/mulle-thread-pthreads.h
-src/mulle-thread/_mulle-thread-versioncheck.h
 src/mulle-thread/mulle-thread-windows.h
 src/mulle-time/mulle-absolutetime.h
 src/mulle-time/mulle-calendartime.h

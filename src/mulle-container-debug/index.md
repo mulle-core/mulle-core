@@ -13,7 +13,7 @@
 - It is a foundational part of `mulle-core` and a companion to `mulle-container`.
   It is intentionally kept outside `mulle-c` because it builds on `mulle-buffer`
   and `mulle-sprintf`, and `mulle-sprintf` in turn pulls in `mulle-thread`.
-- Version 0.1.5.
+- Version 0.1.6.
 
 ## 2. Key Concepts & Design Philosophy
 
@@ -47,7 +47,7 @@ Top-level header. Defines the version and pulls in every public header via the
 auto-generated `_mulle-container-debug-provide.h`.
 
 ```c
-#define MULLE__CONTAINER__DEBUG_VERSION  ((0UL << 20) | (1 << 8) | 5)
+#define MULLE__CONTAINER__DEBUG_VERSION  ((0UL << 20) | (1 << 8) | 6)
 
 static inline unsigned int   mulle_container_debug_get_version_major( void)
 static inline unsigned int   mulle_container_debug_get_version_minor( void)
@@ -57,7 +57,7 @@ MULLE__CONTAINER__DEBUG_GLOBAL
 uint32_t   mulle_container_debug_get_version( void);
 ```
 
-- `MULLE__CONTAINER__DEBUG_VERSION` — packed `major.minor.patch` (0.1.5).
+- `MULLE__CONTAINER__DEBUG_VERSION` — packed `major.minor.patch` (0.1.6).
 - `mulle_container_debug_get_version_major/minor/patch()` — static inline
   accessors unpacking the version fields.
 - `mulle_container_debug_get_version()` — returns the packed version as `uint32_t`.

@@ -10,6 +10,7 @@
 
 ### Changes since the previous index.md (v5.2.1 -> v6.0.1)
 - **6.0.1:** `mulle_utf32_strcspn()` now handles a single-character search set correctly (it previously returned the `strspn` result in that case). Minimum dependency versions bumped: `mulle-allocator` 9.0.0 and `mulle-data` 0.6.1.
+- Minimum `mulle-allocator` version raised to 9.1.0 (`MULLE__ALLOCATOR_VERSION_MIN` in `_mulle-utf-versioncheck.h`).
 - **Breaking:** `mulle_utf16_length()` was removed.
 - All input-only pointers are now `const`-qualified (e.g. `mulle_utf8_utf16length( const char *src, size_t len)`). Call sites are unaffected.
 - UTF-16 edge-case fixes: `mulle_utf16_validate()` no longer reads past the end when the buffer ends in a high surrogate; `mulle_utf16_information()` `utf8len` and `mulle_utf16_convert_to_utf8_string()` no longer overcount astral characters by one byte.
@@ -695,5 +696,5 @@ int   main( void)
 
 Direct `mulle-sde` library dependencies (from `.mulle/etc/sourcetree/config`):
 
-- `mulle-allocator`  (minimum version 9.0.0, checked via `_mulle-utf-versioncheck.h`) — allocator API used by the convenience/`_string`/`utf8data` helpers.
+- `mulle-allocator`  (minimum version 9.1.0, checked via `_mulle-utf-versioncheck.h`) — allocator API used by the convenience/`_string`/`utf8data` helpers.
 - `mulle-data`       (minimum version 0.6.1) — `struct mulle_data` / `struct mulle_range` interop (`mulle_data_as_utf8data`, `mulle_utf8data_range_of_utf32_range`, `mulle_utf8data_characters_in_range`).

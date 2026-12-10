@@ -7,12 +7,12 @@
 - It solves the problem of repeatedly pulling, building, and linking two dozen small libraries: one include, one link target (`-lmulle-core`), faster builds.
 - It is *not* a second implementation: each constituent (e.g. `mulle-c/mulle-allocator`, `mulle-concurrent/mulle-concurrent`) is the canonical source; this repository gathers versioned constituent snapshots. Fixes are made upstream and brought in by the next amalgamation.
 - Current envelope version: `MULLE__CORE_VERSION` is `0.11.0` (`((0UL << 20) | (11 << 8) | 0)`).
-- Notable recent additions (since the previous TOC commit): a resizable **wait-free hashtable** (`mulle_concurrent_hashtable`), a bump **arena allocator** (`mulle_arena`, subclasses `struct mulle_allocator`), UTF-8-preserving **slugify** variants with custom delimiters, **flexible/inflexible** buffer constructors and `mulle_buffer_do_*` builder macros, **`reallocarray`** allocator variants, C11 **rotate** helpers, and an expanded thread portability layer (once-init, recursive mutex, extra atomics). The latest migration additionally brings **process spawning** (`mulle_spawn_options`/`mulle_spawn_open_with_options`), **ASCII-only unicode predicates**, **container mutation pointers**, C11 **clz/log2** helpers, **regex character-class extensions** (`MULLE_UTF32REGEX_EXTENDED`) and `mulle_mmap_get_allocation_granularity`. This revision adds a concurrent **`mulle_slab`** bump allocator (the lock-free sibling of `mulle_arena`), non-aborting **`try_`** allocation functions (`mulle_allocator_try_*`/`mulle_try_*`), and reworks **mulle-spawn** into a handle-only API (no `mulle_spawn_run` output capture) with a `new_session` option and Windows **ConPTY** support.
+- Notable recent additions (since the previous TOC commit): a resizable **wait-free hashtable** (`mulle_concurrent_hashtable`), a bump **arena allocator** (`mulle_arena`, subclasses `struct mulle_allocator`), UTF-8-preserving **slugify** variants with custom delimiters, **flexible/inflexible** buffer constructors and `mulle_buffer_do_*` builder macros, **`reallocarray`** allocator variants, C11 **rotate** helpers, and an expanded thread portability layer (once-init, recursive mutex, extra atomics). The latest migration additionally brings **process spawning** (`mulle_spawn_options`/`mulle_spawn_open_with_options`), **ASCII-only unicode predicates**, **container mutation pointers**, C11 **clz/log2** helpers, **regex character-class extensions** (`MULLE_UTF32REGEX_EXTENDED`) and `mulle_mmap_get_allocation_granularity`. This revision adds a concurrent **`mulle_slab`** bump allocator (the lock-free sibling of `mulle_arena`), non-aborting **`try_`** allocation functions (`mulle_allocator_try_*`/`mulle_try_*`), and reworks **mulle-spawn** into a handle-only API (no `mulle_spawn_run` output capture) with a `new_session` option and Windows **ConPTY** support. The present maintenance revision bumps the constituent patch versions (notably `mulle-thread` 4.11.1, `mulle-container` 10.1.5, `mulle-container-debug` 0.1.6, `mulle-sprintf` 4.1.2, `mulle-vararg` 1.2.4, `mulle-spawn` 2.0.0 and `mulle-aba` 3.1.8 — see the per-constituent sections) and clarifies `mulle_set_union`/`mulle_set_intersect` `NULL`-operand tolerance and `mulle_vararg` integer-promotion.
 
 ## 2. Key Concepts & Design Philosophy
 
 - **Envelope/Amalgamation:** `mulle-core.h` re-exports the public headers of all constituents. User code can `#include <mulle-core/mulle-core.h>` and use any constituent API.
-- **Subclass-allocation pattern:** `mulle_allocator` is not a C++ base class but struct-with-function-pointer-vtable (`MULLE_ALLOCATOR_BASE`). Constituents like `mulle_arena` and `mulle_aba` *embed* the base as their first member so they can be cast to `struct mulle_allocator *` and passed to any allocator-consuming API.
+- **Subclass-allocation pattern:** `mulle_allocator` is not a C++ base class but struct-with-function-pointer-vtable (`MULLE_ALLOCATOR_BASE`). The arena allocators `mulle_arena` and `mulle_slab` *embed* the base as their first member so they can be cast to `struct mulle_allocator *` and passed to any allocator-consuming API. (`mulle_aba` does **not** subclass the allocator; instead `mulle_allocator` carries an `abafree` callback and `mulle_aba_set_allocator_aba` binds an allocator to an ABA service.)
 - **Wait-free / lock-free concurrency:** `mulle_concurrent_hashtable` uses cooperative, wait-free migration where the "frozen" state lives in the **hash word**, never clobbering the value — so payloads are never destroyed during resize. This replaces the older value-sentinel (tombstone) scheme of `mulle_concurrent_hashmap`.
 - **NULL-safe dual API convention:** for nearly every constituent, the non-underscore function (e.g. `mulle_pointerarray_init`) is a NULL-safe wrapper around the `_`-prefixed fast variant (e.g. `_mulle_pointerarray_init`) that assumes non-NULL arguments. Use the fast variants only in tight, verified loops.
 - **Naming discipline:** `_init`/`_done` for stack or embedded instances, `_create`/`_destroy` for heap instances. Underscore-prefixed *fields* are internal — do not touch directly.
@@ -223,7 +223,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.6. `mulle-container` — arrays, hashtables, queues
 
-- Version `MULLE__CONTAINER_VERSION ((10UL << 20) | (1 << 8) | 4)`.
+- Version `MULLE__CONTAINER_VERSION ((10UL << 20) | (1 << 8) | 5)`.
 - Engineered types (names to use): `struct mulle_pointerarray` (ordered `void *` array), `struct mulle_map` (key/value hashtable), `struct mulle_set` (membership), `struct mulle_pointerqueue`/`struct mulle_structqueue` (FIFO), plus generic `mulle__pointerarray`, `mulle__pointermap`, `mulle__pointerset`, `mulle_structarray` etc. Each public type embeds its private counterpart as a real member named `base` (`MULLE_POINTERARRAY_BASE`, `MULLE__MAP_BASE`, ...), avoiding the former layout-prefix cast.
 - **NEW mutation pointers** (enumeration change detection): every container exposes a `*_get_mutation_pointer` returning `uintptr_t *` whose pointed-to value changes on mutation — the value suited to `NSFastEnumeration`'s `mutationsPtr`. Double-underscore containers provide `_mulle__<container>_get_mutation_pointer` (built on `_mulle__pointerarray_get_mutation_pointer`) and the NULL-safe `mulle__<container>_get_mutation_pointer`; the single-underscore wrappers are `_mulle_<container>_get_mutation_pointer`/`mulle_<container>_get_mutation_pointer`. Covered: array, pointerarray, structarray, assoc, pointerpairarray, map, pointermap, set, pointerset, pointerqueue, structqueue, rangemap. Also **NEW**: `void   mulle_pointerarray_remove_last( struct mulle_pointerarray *array)` (and `_mulle_pointerarray_remove_last`).
 - **Callbacks** (`mulle-container-callback.h`) drive hashing/equality/retain/release. Key ones:
@@ -284,10 +284,11 @@ This section summarizes each constituent. Signatures are copied verbatim from th
   void   *mulle_pointerqueue_pop( struct mulle_pointerqueue *queue)
   static inline size_t   mulle_pointerqueue_get_count( struct mulle_pointerqueue *queue)
   ```
+- **Sets** (`mulle_set`): `mulle_set_union( dst, a, b)` and `mulle_set_intersect( dst, a, b)` (and their `mulle__` counterparts) tolerate a `NULL` `a` and/or `b` operand, treating it as the empty set (a `NULL` operand contributes nothing to a union and makes an intersection empty). `dst` must be non-`NULL`.
 
 ### 3.7. `mulle-container-debug` — container describe helpers
 
-- Version `MULLE__CONTAINER__DEBUG_VERSION ((0UL << 20) | (1 << 8) | 5)`.
+- Version `MULLE__CONTAINER__DEBUG_VERSION ((0UL << 20) | (1 << 8) | 6)`.
 - Provides `mulle_*_describe` for most container types; the pointer array also has `mulle_pointerarray_describe_buffer` (and its `_callback` form). e.g.:
   ```c
   typedef void   mulle_container_item_printer_t( struct mulle_buffer *buffer,
@@ -299,6 +300,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.8. `mulle-rbtree` and `mulle-rbtree-debug`
 
+- Version `MULLE__RBTREE_VERSION ((0UL << 20) | (2 << 8) | 1)`; `mulle-rbtree-debug` is `MULLE__RBTREE__DEBUG_VERSION ((0UL << 20) | (1 << 8) | 4)`.
 - Red/black tree storing `void *` values with an ordering comparison function.
 - Types:
   ```c
@@ -342,6 +344,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.9. `mulle-storage` — tree-node memory management (+ arena)
 
+- Version `MULLE__STORAGE_VERSION ((1UL << 20) | (0 << 8) | 0)`.
 - Purpose: fast fixed-size object reuse for tree/container nodes.
 - Types and ops:
   ```c
@@ -405,7 +408,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
   static inline size_t   mulle_arena_get_page_count( struct mulle_arena *arena)
   static inline size_t   mulle_arena_get_capacity( struct mulle_arena *arena)
   ```
-  `page_size == 0` selects a 4096-byte default. The `allocator` argument backs page allocation (`NULL` selects `mulle_allocator_default`). **NEW fixed-capacity mode**: `mulle_arena_init_fixed( &arena, capacity, allocator)` preallocates one page of exactly `capacity` usable bytes and never grows; `mulle_arena_try_alloc` returns `NULL` when a request (including alignment padding) does not fit, while the fatal `mulle_arena_alloc`/allocator interface abort. `mulle_arena_get_capacity` reports the fixed budget (`0` for a growing arena). `mulle_arena_rewind` reclaims all pages without returning them to the system. The vtable's `reallocarray` entry extends in place or copies (a zero `n`/`size` or overflowing product goes through `fail`). Oversized requests get a dedicated page. `union mulle_arena_max_align` derives `MULLE_ARENA_DEFAULT_ALIGNMENT` portably (avoids MSVC, which lacks `max_align_t` in C mode).
+  `page_size == 0` selects a 4096-byte default. The `allocator` argument backs page allocation (`NULL` selects `mulle_allocator_default`). **NEW fixed-capacity mode**: `mulle_arena_init_fixed( &arena, capacity, allocator)` preallocates one page of exactly `capacity` usable bytes and never grows; `mulle_arena_try_alloc` returns `NULL` when a request (including alignment padding) does not fit, while the fatal `mulle_arena_alloc`/allocator interface abort. `mulle_arena_get_capacity` reports the fixed budget (`0` for a growing arena). `_mulle_arena_rewind` reclaims all pages without returning them to the system (`mulle_arena_realloc` is vtable-only here — there is no public wrapper, only `_mulle_arena_realloc`). The vtable's `reallocarray` entry extends in place or copies (a zero `n`/`size` or overflowing product goes through `fail`). Oversized requests get a dedicated page. `union mulle_arena_max_align` derives `MULLE_ARENA_DEFAULT_ALIGNMENT` portably (avoids MSVC, which lacks `max_align_t` in C mode).
 
 ### 3.10. `mulle-http` and `mulle-url`
 
@@ -420,7 +423,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
                                 int is_connect, struct http_parser_url *u);
   ```
   `enum http_parser_type { HTTP_REQUEST, HTTP_RESPONSE, HTTP_BOTH }`; `struct http_parser_url` holds `field_set`, `port`, and `field_data[7]` for the `UF_*` fields (schema, host, port, path, query, fragment, userinfo).
-- `mulle-url` is *not* a parser in this amalgamation — it provides **URL character validation** predicates (valid scheme/host/user/password/path/query/fragment, non-percent-escape), each as the standard unicode triple pattern:
+- `mulle-url` (version `MULLE__URL_VERSION ((2UL << 20) | (4 << 8) | 1)`) is *not* a parser in this amalgamation — it provides **URL character validation** predicates (valid scheme/host/user/password/path/query/fragment, non-percent-escape), each as the standard unicode triple pattern:
   ```c
   int   mulle_unicode16_is_validurlscheme( uint16_t c);
   int   mulle_unicode_is_validurlscheme( int32_t c);
@@ -475,14 +478,14 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.13. `mulle-unicode` and `mulle-utf`
 
-- `mulle-unicode`: Unicode "ctype"-like classification/case predicates. Each predicate comes as the standard triple:
+- `mulle-unicode`: Unicode "ctype"-like classification/case predicates (version `MULLE__UNICODE_VERSION ((2UL << 20) | (4 << 8) | 15)`). Each predicate comes as the standard triple:
   ```c
   int   mulle_unicode16_is_letter( uint16_t c);
   int   mulle_unicode_is_letter( int32_t c);
   int   mulle_unicode_is_letterplane( unsigned int plane);
   ```
   Predicates: `is_alphanumeric`, `is_capitalized`, `is_control`, `is_decimaldigit`, `is_decomposable`, `is_identifierstart`, `is_identifiercontinuation`, `is_legalcharacter`, `is_lowercase`, `is_newline`, `is_nonbase`, `is_noncharacter`, `is_punctuation`, `is_symbol`, `is_uppercase`, `is_whitespace`, `is_whitespaceornewline`, `is_zerodigit`. Case conversion: `mulle_unicode_tolower/16_tolower`, `mulle_unicode_toupper/16_toupper`, `mulle_unicode_totitlecase/16_totitlecase`. Each predicate also has a per-plane form, `mulle_unicode_is_*plane( unsigned int plane)`, for a whole plane. **NEW ASCII-only predicates** (`mulle-unicode-is-ascii.h`, `static inline`, no tables): `mulle_unicode_is_asciidigit`, `mulle_unicode_is_asciiuppercase`, `mulle_unicode_is_asciilowercase`, `mulle_unicode_is_asciiletter` (`[A-Za-z]`), `mulle_unicode_is_asciispace`, `mulle_unicode_is_asciiidentifierstart` (`[A-Za-z_]`), `mulle_unicode_is_asciiidentifiercontinuation` (`[A-Za-z0-9_]`) — for lexers whose alphabet is deliberately ASCII.
-- `mulle-utf`: UTF-8/16/32 analysis and conversion.
+- `mulle-utf` (version `MULLE__UTF_VERSION ((6UL << 20) | (0 << 8) | 1)`): UTF-8/16/32 analysis and conversion.
   ```c
   typedef uint16_t   mulle_utf16_t;
   typedef int32_t    mulle_utf32_t;   // 0 - 0x10FFFF
@@ -495,7 +498,9 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.14. `mulle-vararg` — structured vararg access
 
+- Version `MULLE__VARARG_VERSION ((1UL << 20) | (2 << 8) | 4)`.
 - Lets you read `va_list` arguments in struct layout fashion (register preservation), avoiding the platform `va_arg` limitations.
+  Only types *smaller* than `int` are read from an `int`-sized slot (integer promotion); `int`-sized and larger types are read as their own type, size and alignment. The `mulle_vararg_sizeof_integer`/`mulle_vararg_alignof_integer` macros follow the same rule so writer and reader agree.
   ```c
   typedef struct { void *p; }   mulle_vararg_list;
 
@@ -510,8 +515,8 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.15. `mulle-thread` (+ `mintomic`) — threads, synch, atomics
 
-- Version `MULLE__THREAD_VERSION ((4UL << 20) | (11 << 8) | 0)`. Backend auto-selected: C11 threads (`HAVE_C11_THREADS`), Windows, or pthreads. API identical across backends.
-- Thread types (pthreads backend): `typedef pthread_t mulle_thread_t;`, `typedef pthread_mutex_t mulle_thread_mutex_t;`, `typedef pthread_cond_t mulle_thread_cond_t;`, `typedef pthread_key_t mulle_thread_tss_t;`, `typedef void *mulle_thread_rval_t;`, with `typedef mulle_thread_rval_t (MULLE_THREAD_CALL mulle_thread_function_t)( void *);`. Functions return `0` on success.
+- Version `MULLE__THREAD_VERSION ((4UL << 20) | (11 << 8) | 1)`. Backend auto-selected: C11 threads (`HAVE_C11_THREADS`), Windows, or pthreads. API identical across backends.
+- Thread types (pthreads backend): `typedef pthread_t mulle_thread_t;`, `typedef pthread_mutex_t mulle_thread_mutex_t;`, `typedef pthread_cond_t mulle_thread_cond_t;`, `typedef pthread_key_t mulle_thread_tss_t;`, `typedef void *mulle_thread_rval_t;`, `typedef void *mulle_thread_native_rval_t;`, `typedef uintptr_t mulle_thread_id_t;` with `typedef mulle_thread_rval_t (MULLE_THREAD_CALL mulle_thread_function_t)( void *);`. `MULLE_THREAD_CALL` is `__stdcall` only for 32-bit x86 Windows, empty elsewhere. Functions return `0` on success (`-1`, or a meaningful `errno` such as `EBUSY`/`ETIMEDOUT` where noted).
   ```c
   static inline int   mulle_thread_create( mulle_thread_function_t *f, void *arg, mulle_thread_t *p_thread)
   static inline mulle_thread_rval_t   mulle_thread_join( mulle_thread_t thread)
@@ -524,7 +529,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
   int   mulle_thread_tss_create( mulle_thread_callback_t *f, mulle_thread_tss_t *key)
   void  *mulle_thread_tss_get( mulle_thread_tss_t key)
   ```
-- **NEW once-init** (`mulle_thread_once_t`): values `MULLE_THREAD_ONCE_DATA 0`, `MULLE_THREAD_ONCE_BUSY 1848`, `MULLE_THREAD_ONCE_DONE 1`.
+- **NEW once-init** (`mulle_thread_once_t`, simply an atomic pointer slot): runtime states `MULLE_THREAD_ONCE_DATA 0`, `MULLE_THREAD_ONCE_BUSY 1848`, `MULLE_THREAD_ONCE_DONE 1`; initialize a slot with the backend-aware `MULLE_THREAD_ONCE_INIT` (expands to `MULLE_ATOMIC_POINTER_INIT`) or `MULLE_THREAD_ONCE_RECURSIVE_INIT` for the recursive variant.
   ```c
   void   mulle_thread_once( mulle_thread_once_t *once, void (*init)( void));
   void   mulle_thread_once_call( mulle_thread_once_t *once, void (*init)( void *), void *userinfo);
@@ -657,6 +662,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.17. `mulle-aba` — ABA-problem solution
 
+- Version `MULLE__ABA_VERSION ((3UL << 20) | (1 << 8) | 8)`.
 - Timestamp-based lock-free reclamation service for concurrent structures (used by every mulle-concurrent structure). Global singleton + per-instance test API.
   ```c
   void   mulle_aba_init( struct mulle_allocator *allocator);
@@ -676,6 +682,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.18. `mulle-fifo`, `mulle-multififo`, `mulle-linkedlist`
 
+- Versions: `MULLE__FIFO_VERSION ((0UL << 20) | (1 << 8) | 10)`, `MULLE__MULTIFIFO_VERSION ((1UL << 20) | (0 << 8) | 6)`, `MULLE__LINKEDLIST_VERSION ((0UL << 20) | (1 << 8) | 2)`.
 - `mulle-fifo` — fixed-size SPSC producer/consumer FIFOs of `void *`. The *fixed* types are generated (`struct mulle__pointerfifoN`, N ∈ {4,8,...,8192}); the *dynamic* type is `struct mulle_pointerfifo`.
   ```c
   struct mulle_pointerfifo
@@ -717,6 +724,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.19. `mulle-dlfcn` and `mulle-mmap`
 
+- Versions: `MULLE__DLFCN_VERSION ((0UL << 20) | (1 << 8) | 3)`, `MULLE__MMAP_VERSION ((1UL << 20) | (2 << 8) | 0)`.
 - `mulle-dlfcn`: portable `dlopen`-style symbol lookup in the current executable.
   ```c
   static inline void   *mulle_dlsym_exe( const char *name );
@@ -749,6 +757,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.20. `mulle-dtostr`, `mulle-sprintf`, `mulle-fprintf`
 
+- Versions: `MULLE__DTOSTR_VERSION ((0UL << 20) | (2 << 8) | 1)`, `MULLE__SPRINTF_VERSION ((4UL << 20) | (1 << 8) | 2)`, `MULLE__FPRINTF_VERSION ((0UL << 20) | (4 << 8) | 1)`.
 - `mulle-dtostr`: exact double ↔ string conversion (Schubfach-based). Round-trip guaranteed.
   ```c
   struct mulle_dtostr_decimal
@@ -795,6 +804,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.21. `mulle-time` — simple time arithmetic
 
+- Version `MULLE__TIME_VERSION ((1UL << 20) | (3 << 8) | 3)`.
 - The four time types are `typedef double` aliases of `mulle_timeinterval_t` (seconds).
   ```c
   typedef double   mulle_timeinterval_t;
@@ -815,7 +825,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.22. `mulle-spawn` — launching and controlling child processes
 
-- Portable process spawning (POSIX `fork`/`exec` vs. Windows `CreateProcessW`) around `struct mulle_spawn_handle` (public `in`/`out`/`err` descriptors, `pid`, opaque `platform[8]`) and `mulle_spawn_get_executable_path`. The API is **handle-only**: `mulle_spawn_open` starts a child and hands back the requested `stdin`/`stdout`/`stderr` as descriptors — there is no output-capturing `mulle_spawn_run`, because a buffer that mirrors a child's stream grows without bound. `wait`/`close` report only the child's fate in a `struct mulle_spawn_result` that holds nothing to free. The launch is described by `struct mulle_spawn_options`:
+- Version `MULLE__SPAWN_VERSION ((2UL << 20) | (0 << 8) | 0)`. Portable process spawning (POSIX `fork`/`exec` vs. Windows `CreateProcessW`) around `struct mulle_spawn_handle` (public `in`/`out`/`err` descriptors, `pid`, opaque `platform[8]`) and `mulle_spawn_get_executable_path`. The API is **handle-only**: `mulle_spawn_open` starts a child and hands back the requested `stdin`/`stdout`/`stderr` as descriptors — there is no output-capturing `mulle_spawn_run`, because a buffer that mirrors a child's stream grows without bound. `wait`/`close` report only the child's fate in a `struct mulle_spawn_result` that holds nothing to free. The launch is described by `struct mulle_spawn_options`:
   ```c
   #define MULLE_SPAWN_INHERIT     0   // parent's own stream, untouched
   #define MULLE_SPAWN_PIPE        1   // a new pipe, end stored in the handle
