@@ -1,3 +1,24 @@
+## 0.11.0
+
+
+* mulle-slab: a new concurrent, lock-free bump allocator usable as a `struct `mulle_allocator`,` with a fixed-capacity mode
+* mulle-allocator: non-aborting ``mulle_allocator_try_*`` / ``mulle_try_*`` functions that return `NULL` instead of invoking the `fail` handler
+* mulle-arena: fixed-capacity mode `(`mulle_arena_init_fixed`,` ``mulle_arena_try_alloc`,` ``mulle_arena_get_capacity`)`
+* **BREAKING** mulle-spawn is now handle-only: ``mulle_spawn_run`` and the captured `output`/`length` in ``mulle_spawn_result`` are gone in favor of ``mulle_spawn_open`/`wait`/`close``
+* **BREAKING** ``mulle_concurrent_pointerset`` is insert-only; ``mulle_concurrent_pointerset_remove`` was dropped
+
+
+feature: add slab allocator, non-aborting allocation and a handle-based spawn API
+
+* new `mulle-slab` library: concurrent, lock-free bump allocator with an atomic fast path, page reuse and a fixed-capacity mode
+* new ``try_`` allocation functions `(`mulle_allocator_try_malloc`,` ``mulle_try_calloc`,` ``mulle_try_reallocarray`,` ...) that return `NULL` instead of aborting on allocation failure
+* `mulle-storage` arena gains a fixed-capacity (static) mode: ``mulle_arena_init_fixed`,` ``mulle_arena_try_alloc`` and ``mulle_arena_get_capacity``
+* **BREAKING** `mulle-spawn` is now handle-only: ``mulle_spawn_run`` and output capture are gone, and ``mulle_spawn_result`` no longer holds `output`/`length`/`allocator`; start children with ``mulle_spawn_open`` and read the returned descriptors yourself
+* `mulle-spawn` adds ``new_session`` (POSIX controlling terminal) and `conpty` (Windows pseudoconsole) options, with an enlarged platform state
+* set `intersect`/`union` now accept `NULL` or empty operands instead of dereferencing them, and no longer allocate undersized temporary storage
+* `mulle-vararg-builder` integer slots now agree with the reader for types larger than `int`, avoiding representation changes on push
+
+
 ### 0.10.2
 
 * fixes and better tests for mulle-concurrent

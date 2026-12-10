@@ -10,7 +10,7 @@
  *
  *  version:  major, minor, patch
  */
-#define MULLE__CORE_VERSION  ((0UL << 20) | (10 << 8) | 2)
+#define MULLE__CORE_VERSION  ((0UL << 20) | (11 << 8) | 0)
 
 
 static inline unsigned int   mulle_core_get_version_major( void)
