@@ -21,7 +21,7 @@ set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dest_root="${script_dir}"
-default_roots="$(cd "${script_dir}/../.." && pwd):/home/src/srcO/mulle-c:/home/src/srcO/mulle-concurrent"
+default_roots="$(cd "${script_dir}/../.." && pwd):/home/src/release/mulle-objc-0.40/mulle-c:/home/src/release/mulle-objc-0.40/mulle-concurrent"
 src_roots="${MULLE_CORE_CONSTITUENT_ROOTS:-${default_roots}}"
 
 dry_run='NO'

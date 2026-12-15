@@ -37,7 +37,7 @@
       "src/mulle-socket" : "clib:mulle-core/mulle-socket@*",
       "src/mulle-spawn" : "clib:mulle-core/mulle-spawn@*",
       "src/mulle-sprintf" : "clib:mulle-core/mulle-sprintf@*",
-      "src/mulle-storage" : "/home/src/srcO/mulle-c/mulle-storage",
+      "src/mulle-storage" : "clib:mulle-c/mulle-storage@*",
       "src/mulle-thread" : "clib:mulle-concurrent/mulle-thread@*",
       "src/mulle-time" : "clib:mulle-core/mulle-time@*",
       "src/mulle-unicode" : "clib:mulle-c/mulle-unicode@*",
