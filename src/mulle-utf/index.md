@@ -3,12 +3,13 @@
 
 ## 1. Introduction & Purpose
 
-- mulle-utf is a small C (C99) Unicode analysis and conversion library (current version 6.0.1, `MULLE__UTF_VERSION`). It provides validation, classification, conversion, and primitive string utilities for UTF-8, UTF-16 and UTF-32 as well as the compact encodings char5/char7. It is the backbone of **NSString**.
+- mulle-utf is a small C (C99) Unicode analysis and conversion library (current version 6.0.2, `MULLE__UTF_VERSION`). It provides validation, classification, conversion, and primitive string utilities for UTF-8, UTF-16 and UTF-32 as well as the compact encodings char5/char7. It is the backbone of **NSString**.
 - Solves: detect/validate encodings, compute exact lengths, convert between UTF encodings, iterate code points, perform length-aware `<string.h>`-like operations on UTF-8/16/32 buffers, and compactly pack small ASCII tokens into machine words for use as keys/hashes.
 - Key features: validation helpers, length calculators, low-level fast converters (preallocated `dst`), streaming bufferconverters (`mulle_utf_add_bytes_function_t` callback), allocator-based convenience `_string` routines, rover iterator abstraction, char5/char7 packing with FNV-1A hashing, legacy 8-bit (iso1/macroman/nextstep) converters.
 - Relationship: a component of the `mulle-core` family; depends on `mulle-allocator` (allocation) and `mulle-data` (`struct mulle_data`/`struct mulle_range` interop). Tests also use `mulle-allocator`'s `struct mulle_allocator`.
 
-### Changes since the previous index.md (v5.2.1 -> v6.0.1)
+### Changes since the previous index.md (v5.2.1 -> v6.0.2)
+- **6.0.2:** Version bump only (`MULLE__UTF_VERSION` 6.0.1 -> 6.0.2); no public API changes.
 - **6.0.1:** `mulle_utf32_strcspn()` now handles a single-character search set correctly (it previously returned the `strspn` result in that case). Minimum dependency versions bumped: `mulle-allocator` 9.0.0 and `mulle-data` 0.6.1.
 - Minimum `mulle-allocator` version raised to 9.1.0 (`MULLE__ALLOCATOR_VERSION_MIN` in `_mulle-utf-versioncheck.h`).
 - **Breaking:** `mulle_utf16_length()` was removed.

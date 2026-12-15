@@ -343,8 +343,8 @@ Direct `mulle-sde` dependencies (from `.mulle/etc/sourcetree/config`):
 - `mulle-rbtree` — provides `struct mulle__rbtree`, `struct mulle_rbnode`,
   and every node/tree accessor the debug functions operate on. The generated
   version check in `src/reflect/_mulle-rbtree-debug-versioncheck.h` requires
-  `MULLE__RBTREE_VERSION_MIN  ((0UL << 20) | (2 << 8) | 1)` (raised from
-  `((0UL << 20) | (2 << 8) | 0)`).
+  `MULLE__RBTREE_VERSION_MIN  ((0UL << 20) | (2 << 8) | 2)` (raised from
+  `((0UL << 20) | (2 << 8) | 1)`).
 - `mulle-fprintf` — used for all formatted output (`mulle_fprintf`).
 
 ## 8. Shortcut
@@ -352,7 +352,9 @@ Direct `mulle-sde` dependencies (from `.mulle/etc/sourcetree/config`):
 The previous `index.md` was committed as `b5b10d1` ("docs: add comprehensive
 AI-oriented API documentation") on 2026-08-04. Since that commit, the only
 public-API change is a version bump (`MULLE__RBTREE__DEBUG_VERSION` from
-`(1 << 8) | 3` to `(1 << 8) | 4`). The prior document mistakenly described the
-`mulle-rbtree` dependency API instead of this project's API, so it was
-rewritten here to document the actual three public functions of
-`mulle-rbtree-debug`.
+`(1 << 8) | 3` to `(1 << 8) | 4`), followed by a `mulle-rbtree` dependency
+requirement bump (`MULLE__RBTREE_VERSION_MIN` from `(2 << 8) | 1` to
+`(2 << 8) | 2`); no functions, types or sections changed. The prior document
+mistakenly described the `mulle-rbtree` dependency API instead of this
+project's API, so it was rewritten here to document the actual three public
+functions of `mulle-rbtree-debug`.

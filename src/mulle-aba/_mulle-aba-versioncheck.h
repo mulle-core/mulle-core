@@ -7,7 +7,7 @@
 
 #if defined( MULLE__LINKEDLIST_VERSION)
 # ifndef MULLE__LINKEDLIST_VERSION_MIN
-#  define MULLE__LINKEDLIST_VERSION_MIN  ((0UL << 20) | (1 << 8) | 1)
+#  define MULLE__LINKEDLIST_VERSION_MIN  ((0UL << 20) | (1 << 8) | 2)
 # endif
 # ifndef MULLE__LINKEDLIST_VERSION_MAX
 #  define MULLE__LINKEDLIST_VERSION_MAX  ((0UL << 20) | (2 << 8) | 0)
