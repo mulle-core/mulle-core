@@ -7,7 +7,7 @@
 - It solves the problem of repeatedly pulling, building, and linking two dozen small libraries: one include, one link target (`-lmulle-core`), faster builds.
 - It is *not* a second implementation: each constituent (e.g. `mulle-c/mulle-allocator`, `mulle-concurrent/mulle-concurrent`) is the canonical source; this repository gathers versioned constituent snapshots. Fixes are made upstream and brought in by the next amalgamation.
 - Current envelope version: `MULLE__CORE_VERSION` is `0.11.0` (`((0UL << 20) | (11 << 8) | 0)`).
-- Notable recent additions (since the previous TOC commit): a resizable **wait-free hashtable** (`mulle_concurrent_hashtable`), a bump **arena allocator** (`mulle_arena`, subclasses `struct mulle_allocator`), UTF-8-preserving **slugify** variants with custom delimiters, **flexible/inflexible** buffer constructors and `mulle_buffer_do_*` builder macros, **`reallocarray`** allocator variants, C11 **rotate** helpers, and an expanded thread portability layer (once-init, recursive mutex, extra atomics). The latest migration additionally brings **process spawning** (`mulle_spawn_options`/`mulle_spawn_open_with_options`), **ASCII-only unicode predicates**, **container mutation pointers**, C11 **clz/log2** helpers, **regex character-class extensions** (`MULLE_UTF32REGEX_EXTENDED`) and `mulle_mmap_get_allocation_granularity`. This revision adds a concurrent **`mulle_slab`** bump allocator (the lock-free sibling of `mulle_arena`), non-aborting **`try_`** allocation functions (`mulle_allocator_try_*`/`mulle_try_*`), and reworks **mulle-spawn** into a handle-only API (no `mulle_spawn_run` output capture) with a `new_session` option and Windows **ConPTY** support. The present maintenance revision bumps the constituent patch versions (notably `mulle-thread` 4.11.1, `mulle-container` 10.1.5, `mulle-container-debug` 0.1.6, `mulle-sprintf` 4.1.2, `mulle-vararg` 1.2.4, `mulle-spawn` 2.0.0 and `mulle-aba` 3.1.8 — see the per-constituent sections) and clarifies `mulle_set_union`/`mulle_set_intersect` `NULL`-operand tolerance and `mulle_vararg` integer-promotion.
+- Notable recent additions (since the previous TOC commit): a resizable **wait-free hashtable** (`mulle_concurrent_hashtable`), a bump **arena allocator** (`mulle_arena`, subclasses `struct mulle_allocator`), UTF-8-preserving **slugify** variants with custom delimiters, **flexible/inflexible** buffer constructors and `mulle_buffer_do_*` builder macros, **`reallocarray`** allocator variants, C11 **rotate** helpers, and an expanded thread portability layer (once-init, recursive mutex, extra atomics). The latest migration additionally brings **process spawning** (`mulle_spawn_options`/`mulle_spawn_open_with_options`), **ASCII-only unicode predicates**, **container mutation pointers**, C11 **clz/log2** helpers, **regex character-class extensions** (`MULLE_UTF32REGEX_EXTENDED`) and `mulle_mmap_get_allocation_granularity`. This revision adds a concurrent **`mulle_slab`** bump allocator (the lock-free sibling of `mulle_arena`), non-aborting **`try_`** allocation functions (`mulle_allocator_try_*`/`mulle_try_*`), and reworks **mulle-spawn** into a handle-only API (no `mulle_spawn_run` output capture) with a `new_session` option and Windows **ConPTY** support. The present maintenance revision bumps the constituent patch versions (notably `mulle-thread` 4.11.1, `mulle-container` 10.1.5, `mulle-container-debug` 0.1.6, `mulle-sprintf` 4.1.2, `mulle-vararg` 1.2.4, `mulle-spawn` 2.0.0 and `mulle-aba` 3.1.8 — see the per-constituent sections) and clarifies `mulle_set_union`/`mulle_set_intersect` `NULL`-operand tolerance and `mulle_vararg` integer-promotion. This maintenance revision bumps the constituent patch versions once more (notably `mulle-buffer` 5.2.2, `mulle-concurrent` 4.1.3, `mulle-mmap` 1.2.1, `mulle-multififo` 1.0.7, `mulle-rbtree` 0.2.2 and `mulle-utf` 6.0.2 — see the per-constituent sections).
 
 ## 2. Key Concepts & Design Philosophy
 
@@ -172,7 +172,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.5. `mulle-buffer` — growable char buffer and stream
 
-- Version `MULLE__BUFFER_VERSION ((5UL << 20) | (2 << 8) | 1)`. **NOT thread-safe**; one thread per instance.
+- Version `MULLE__BUFFER_VERSION ((5UL << 20) | (2 << 8) | 2)`. **NOT thread-safe**; one thread per instance.
 - Structure:
   ```c
   struct mulle_buffer
@@ -300,7 +300,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.8. `mulle-rbtree` and `mulle-rbtree-debug`
 
-- Version `MULLE__RBTREE_VERSION ((0UL << 20) | (2 << 8) | 1)`; `mulle-rbtree-debug` is `MULLE__RBTREE__DEBUG_VERSION ((0UL << 20) | (1 << 8) | 4)`.
+- Version `MULLE__RBTREE_VERSION ((0UL << 20) | (2 << 8) | 2)`; `mulle-rbtree-debug` is `MULLE__RBTREE__DEBUG_VERSION ((0UL << 20) | (1 << 8) | 4)`.
 - Red/black tree storing `void *` values with an ordering comparison function.
 - Types:
   ```c
@@ -485,7 +485,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
   int   mulle_unicode_is_letterplane( unsigned int plane);
   ```
   Predicates: `is_alphanumeric`, `is_capitalized`, `is_control`, `is_decimaldigit`, `is_decomposable`, `is_identifierstart`, `is_identifiercontinuation`, `is_legalcharacter`, `is_lowercase`, `is_newline`, `is_nonbase`, `is_noncharacter`, `is_punctuation`, `is_symbol`, `is_uppercase`, `is_whitespace`, `is_whitespaceornewline`, `is_zerodigit`. Case conversion: `mulle_unicode_tolower/16_tolower`, `mulle_unicode_toupper/16_toupper`, `mulle_unicode_totitlecase/16_totitlecase`. Each predicate also has a per-plane form, `mulle_unicode_is_*plane( unsigned int plane)`, for a whole plane. **NEW ASCII-only predicates** (`mulle-unicode-is-ascii.h`, `static inline`, no tables): `mulle_unicode_is_asciidigit`, `mulle_unicode_is_asciiuppercase`, `mulle_unicode_is_asciilowercase`, `mulle_unicode_is_asciiletter` (`[A-Za-z]`), `mulle_unicode_is_asciispace`, `mulle_unicode_is_asciiidentifierstart` (`[A-Za-z_]`), `mulle_unicode_is_asciiidentifiercontinuation` (`[A-Za-z0-9_]`) — for lexers whose alphabet is deliberately ASCII.
-- `mulle-utf` (version `MULLE__UTF_VERSION ((6UL << 20) | (0 << 8) | 1)`): UTF-8/16/32 analysis and conversion.
+- `mulle-utf` (version `MULLE__UTF_VERSION ((6UL << 20) | (0 << 8) | 2)`): UTF-8/16/32 analysis and conversion.
   ```c
   typedef uint16_t   mulle_utf16_t;
   typedef int32_t    mulle_utf32_t;   // 0 - 0x10FFFF
@@ -568,7 +568,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.16. `mulle-concurrent` — lock-/wait-free hashtables, sets, arrays
 
-- Version `MULLE__CONCURRENT_VERSION ((4UL << 20) | (1 << 8) | 2)`. Coordination relies on `mulle-aba` for safe reclamation (see 3.17).
+- Version `MULLE__CONCURRENT_VERSION ((4UL << 20) | (1 << 8) | 3)`. Coordination relies on `mulle-aba` for safe reclamation (see 3.17).
 - **NEW `mulle-concurrent-math.h`** bit-twiddling helpers (namespaced to avoid collision with `mulle-container-math.h`; `0` counts as a power of two for `_mulle_concurrent_is_pow2`):
   ```c
   static inline int        _mulle_concurrent_is_pow2( size_t x);
@@ -682,7 +682,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.18. `mulle-fifo`, `mulle-multififo`, `mulle-linkedlist`
 
-- Versions: `MULLE__FIFO_VERSION ((0UL << 20) | (1 << 8) | 10)`, `MULLE__MULTIFIFO_VERSION ((1UL << 20) | (0 << 8) | 6)`, `MULLE__LINKEDLIST_VERSION ((0UL << 20) | (1 << 8) | 2)`.
+- Versions: `MULLE__FIFO_VERSION ((0UL << 20) | (1 << 8) | 10)`, `MULLE__MULTIFIFO_VERSION ((1UL << 20) | (0 << 8) | 7)`, `MULLE__LINKEDLIST_VERSION ((0UL << 20) | (1 << 8) | 2)`.
 - `mulle-fifo` — fixed-size SPSC producer/consumer FIFOs of `void *`. The *fixed* types are generated (`struct mulle__pointerfifoN`, N ∈ {4,8,...,8192}); the *dynamic* type is `struct mulle_pointerfifo`.
   ```c
   struct mulle_pointerfifo
@@ -724,7 +724,7 @@ This section summarizes each constituent. Signatures are copied verbatim from th
 
 ### 3.19. `mulle-dlfcn` and `mulle-mmap`
 
-- Versions: `MULLE__DLFCN_VERSION ((0UL << 20) | (1 << 8) | 3)`, `MULLE__MMAP_VERSION ((1UL << 20) | (2 << 8) | 0)`.
+- Versions: `MULLE__DLFCN_VERSION ((0UL << 20) | (1 << 8) | 3)`, `MULLE__MMAP_VERSION ((1UL << 20) | (2 << 8) | 1)`.
 - `mulle-dlfcn`: portable `dlopen`-style symbol lookup in the current executable.
   ```c
   static inline void   *mulle_dlsym_exe( const char *name );
