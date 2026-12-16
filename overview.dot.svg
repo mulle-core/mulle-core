@@ -120,35 +120,35 @@
 <path fill="none" stroke="#666666" d="M46.86,-900.46C48.85,-983.14 60.94,-1318.64 127,-1395 130.24,-1398.75 133.99,-1401.98 138.08,-1404.77"/>
 <ellipse fill="#666666" stroke="#666666" cx="141.89" cy="-1407.04" rx="4" ry="4"/>
 </g>
-<!-- mulle&#45;container -->
-<g id="node9" class="node">
-<title>mulle&#45;container</title>
-<g id="a_node9"><a xlink:href="https://github.com/mulle-c/mulle-container@*" xlink:title="mulle&#45;container">
-<polygon fill="yellow" stroke="black" points="279.12,-1386 151.38,-1386 151.38,-1350 279.12,-1350 279.12,-1386"/>
-<text xml:space="preserve" text-anchor="middle" x="215.25" y="-1363.33" font-family="Times,serif" font-size="14.00">mulle&#45;container</text>
-</a>
-</g>
-</g>
-<!-- mulle&#45;core&#45;&gt;mulle&#45;container -->
-<g id="edge8" class="edge">
-<title>mulle&#45;core&#45;&gt;mulle&#45;container</title>
-<path fill="none" stroke="#666666" d="M47.23,-900.31C50.66,-977.26 67.57,-1273.54 127,-1341 131.57,-1346.19 137.11,-1350.39 143.16,-1353.79"/>
-<ellipse fill="#666666" stroke="#666666" cx="147.03" cy="-1355.7" rx="4" ry="4"/>
-</g>
 <!-- mulle&#45;container&#45;debug -->
-<g id="node10" class="node">
+<g id="node9" class="node">
 <title>mulle&#45;container&#45;debug</title>
-<g id="a_node10"><a xlink:href="https://github.com/mulle-core/mulle-container-debug@*" xlink:title="mulle&#45;container&#45;debug">
-<polygon fill="yellow" stroke="black" points="303.5,-1332 127,-1332 127,-1296 303.5,-1296 303.5,-1332"/>
-<text xml:space="preserve" text-anchor="middle" x="215.25" y="-1309.33" font-family="Times,serif" font-size="14.00">mulle&#45;container&#45;debug</text>
+<g id="a_node9"><a xlink:href="https://github.com/mulle-core/mulle-container-debug@*" xlink:title="mulle&#45;container&#45;debug">
+<polygon fill="yellow" stroke="black" points="303.5,-1386 127,-1386 127,-1350 303.5,-1350 303.5,-1386"/>
+<text xml:space="preserve" text-anchor="middle" x="215.25" y="-1363.33" font-family="Times,serif" font-size="14.00">mulle&#45;container&#45;debug</text>
 </a>
 </g>
 </g>
 <!-- mulle&#45;core&#45;&gt;mulle&#45;container&#45;debug -->
 <g id="edge9" class="edge">
 <title>mulle&#45;core&#45;&gt;mulle&#45;container&#45;debug</title>
-<path fill="none" stroke="#666666" d="M47.7,-900.3C52.7,-971.42 74.21,-1228.42 127,-1287 128.02,-1288.13 129.09,-1289.22 130.2,-1290.26"/>
-<ellipse fill="#666666" stroke="#666666" cx="133.48" cy="-1292.92" rx="4" ry="4"/>
+<path fill="none" stroke="#666666" d="M47.23,-900.31C50.66,-977.26 67.57,-1273.54 127,-1341 127.88,-1342 128.81,-1342.97 129.76,-1343.9"/>
+<ellipse fill="#666666" stroke="#666666" cx="133.05" cy="-1346.66" rx="4" ry="4"/>
+</g>
+<!-- mulle&#45;container -->
+<g id="node10" class="node">
+<title>mulle&#45;container</title>
+<g id="a_node10"><a xlink:href="https://github.com/mulle-c/mulle-container@*" xlink:title="mulle&#45;container">
+<polygon fill="yellow" stroke="black" points="279.12,-1332 151.38,-1332 151.38,-1296 279.12,-1296 279.12,-1332"/>
+<text xml:space="preserve" text-anchor="middle" x="215.25" y="-1309.33" font-family="Times,serif" font-size="14.00">mulle&#45;container</text>
+</a>
+</g>
+</g>
+<!-- mulle&#45;core&#45;&gt;mulle&#45;container -->
+<g id="edge8" class="edge">
+<title>mulle&#45;core&#45;&gt;mulle&#45;container</title>
+<path fill="none" stroke="#666666" d="M47.7,-900.3C52.7,-971.42 74.21,-1228.42 127,-1287 131.63,-1292.13 137.21,-1296.3 143.29,-1299.69"/>
+<ellipse fill="#666666" stroke="#666666" cx="147.17" cy="-1301.59" rx="4" ry="4"/>
 </g>
 <!-- mulle&#45;data -->
 <g id="node11" class="node">
