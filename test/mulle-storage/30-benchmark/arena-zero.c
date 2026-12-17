@@ -622,9 +622,20 @@ static double   min_of_repeats_rewound( enum run_mode mode, size_t size,
 // Tuned so the whole thing stays cheap even under valgrind, but gives
 // representative release numbers natively.
 //
-#define FRESH_COUNT     200000UL
+// mulle-test defines MULLE_TEST_VALGRIND when it wraps the executable in
+// valgrind. Valgrind is 30-50x slower, so shrink the workload there: the
+// correctness invariants are still checked for every size and fill ratio, only
+// the (meaningless) timing table gets less data. Without this the benchmark
+// exceeds mulle-test's 360 second per-test timeout.
+//
+#ifdef MULLE_TEST_VALGRIND
+# define FRESH_COUNT     20000UL
+# define REWOUND_CYCLES  12UL
+#else
+# define FRESH_COUNT     200000UL
+# define REWOUND_CYCLES  120UL
+#endif
 #define REWOUND_COUNT   16384UL       // fits comfortably in a few pages
-#define REWOUND_CYCLES  120UL
 
 static void   print_header( const char *regime, size_t size)
 {
