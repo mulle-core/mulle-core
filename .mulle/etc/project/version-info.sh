@@ -14,4 +14,5 @@ VERSIONFILE="src/mulle-core/mulle-core.h"
 VERSIONFILEMIRRORS="
 package.json
 cola/properties.plist
+clib.json
 CMakeLists.txt"
