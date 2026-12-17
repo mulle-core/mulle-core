@@ -8,7 +8,7 @@
 #
 cmake_minimum_required( VERSION 3.19...99.99) # for REAL_PATH
 
-project( mulle-core VERSION 0.11.0 LANGUAGES C)
+project( mulle-core VERSION 0.11.1 LANGUAGES C)
 
 #
 # The vendored constituent tests in test/ are opt-in. mulle-core is normally
@@ -103,7 +103,7 @@ if( HEADER_PHASE)
    endforeach()
 
    install( FILES ${REMAINING_HEADER} DESTINATION "include/${PROJECT_NAME}")
-   # install( FILES ${INSTALL_CMAKE_INCLUDES} DESTINATION "include/${PROJECT_NAME}/cmake")
+   install( FILES ${INSTALL_CMAKE_INCLUDES} DESTINATION "include/${PROJECT_NAME}/cmake")
 
    # manually maintained!
    install( FILES ${MINTOMIC_PUBLIC_HEADERS}  DESTINATION "include/mintomic")
