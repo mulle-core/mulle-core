@@ -37,6 +37,5 @@ export MULLE_SOURCETREE_TO_C_PRIVATEINCLUDE_FILE="NO"
 #
 #
 #
-export MULLE__STORAGE_URL="/home/src/release/mulle-objc-0.40/mulle-c/mulle-storage"
 
 

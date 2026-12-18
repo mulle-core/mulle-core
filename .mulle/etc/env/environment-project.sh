@@ -50,18 +50,18 @@ export TEST_PROJECT_NAME="mulle-core"
 #
 #
 #
-export TEST_PROJECT_URL="/home/src/release/mulle-objc-0.40/mulle-core"
+export TEST_PROJECT_URL="https://github.com/mulle-core/mulle-core/archive/latest.tar.gz"
 
 
 #
 #
 #
-export TEST_PROJECT_NODETYPE="git"
+export TEST_PROJECT_NODETYPE="tar"
 
 
 #
 #
 #
-export TEST_PROJECT_TAG=""
+export TEST_PROJECT_TAG="latest"
 
 

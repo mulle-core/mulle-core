@@ -32,9 +32,10 @@ MULLE_CORE_CONSTITUENT_ROOTS=/a:/b test/amalgamate-tests.sh
 test/amalgamate-tests.sh --dry-run
 ```
 
-By default it searches `<this repo>/../..`, `/home/src/srcO/mulle-c` and
-`/home/src/srcO/mulle-concurrent`. It aborts before deleting anything if a
-constituent repository cannot be found (pass `--allow-missing` to skip those).
+By default it searches `<meta>/mulle-c` and `<meta>/mulle-concurrent`, where
+`<meta>` is the release root that contains the group directories. It aborts
+before deleting anything if a constituent repository cannot be found (pass
+`--allow-missing` to skip those).
 
 The script skips a handful of tests that cannot be vendored as-is; see
 `SKIP_TESTS` in the script. It also skips every test that includes
