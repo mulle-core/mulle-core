@@ -9,7 +9,7 @@ on:
 
 env:
   BUILD_TYPE: release
-  MULLE_SDE_DEFAULT_VERSION: staging
+  MULLE_SDE_DEFAULT_VERSION: "${{ github.ref_name == 'staging' && 'staging' || 'latest' }}"
 
 jobs:
   fil-c:
